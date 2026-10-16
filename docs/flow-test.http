@@ -1,0 +1,99 @@
+### 프론트 없이 전체 운행 흐름 테스트 (VS Code "REST Client" 확장으로 ▶ Send Request)
+### 준비: apps/api/.env 에 AI_MOCK=true, CHECKLIST_DUE_DAYS=0 로 두면 영수증 이행 체크까지 바로 확인 가능
+
+@api = http://localhost:3000
+@internalKey = QqydiobWdY0JQGLWbsgyAqu7LOCyeNH3MbSf+MaRGpI=
+
+### 1. 멘토 회원가입 (택시기사)
+# @name mentor
+POST {{api}}/auth/signup
+Content-Type: application/json
+
+{ "email": "mentor@test.com", "password": "password123", "name": "김멘토", "role": "MENTOR",
+  "mentorProfile": { "company": "카풀링", "jobTitle": "백엔드 개발자", "careerYears": 5 } }
+
+### 2. 멘티 회원가입 (손님)
+# @name mentee
+POST {{api}}/auth/signup
+Content-Type: application/json
+
+{ "email": "mentee@test.com", "password": "password123", "name": "이멘티", "role": "MENTEE" }
+
+### 3. 배차 요청 — 세션 생성 (S-02)
+# @name session
+POST {{api}}/sessions
+Authorization: Bearer {{mentor.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "type": "ONE_ON_ONE", "title": "백엔드 신입 취업 상담", "baseMinutes": 40, "baseFee": 30000, "extraFeePer10min": 5000 }
+
+### 4. 호출 코드로 택시 정보 조회 (S-03)
+GET {{api}}/sessions/invite/{{session.response.body.$.inviteCode}}
+Authorization: Bearer {{mentee.response.body.$.accessToken}}
+
+### 5. 탑승 — 목적지 · 준비도 입력 (S-03)
+# @name ride
+POST {{api}}/sessions/{{session.response.body.$.id}}/participants
+Authorization: Bearer {{mentee.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "destination": "백엔드 신입 포트폴리오 방향을 정하고 싶어요", "readinessLevel": 2 }
+
+### 6. 운행 시작 (WAITING → LIVE, 미터기 시작)
+PATCH {{api}}/sessions/{{session.response.body.$.id}}/start
+Authorization: Bearer {{mentor.response.body.$.accessToken}}
+
+### 7. (AI STT Worker 흉내) 대화록 청크 전송 — 멘티 발화
+POST {{api}}/internal/transcripts
+x-internal-key: {{internalKey}}
+Content-Type: application/json
+
+{ "sessionId": {{session.response.body.$.id}}, "speakerId": {{mentee.response.body.$.user.userId}},
+  "text": "NestJS로 블로그 API를 만들어 봤는데, 포트폴리오에 어떤 기능을 더 넣어야 할지 모르겠어요.", "startMs": 1000, "endMs": 4000 }
+
+### 8. (AI STT Worker 흉내) 대화록 청크 전송 — 멘토 발화
+POST {{api}}/internal/transcripts
+x-internal-key: {{internalKey}}
+Content-Type: application/json
+
+{ "sessionId": {{session.response.body.$.id}}, "speakerId": {{mentor.response.body.$.user.userId}},
+  "text": "인증, 테스트 코드, 배포 자동화까지 한 사이클을 보여주는 게 좋아요.", "startMs": 4500, "endMs": 8000 }
+
+### 9. 하차 (운행 종료 → 정산 · 요약 작업 등록 · 설문 리마인드 예약)
+PATCH {{api}}/sessions/{{session.response.body.$.id}}/end
+Authorization: Bearer {{mentor.response.body.$.accessToken}}
+
+### 10. 영수증 상태 확인 — 10초쯤 지나면 PENDING → LOCKED (S-06 잠긴 미리보기)
+GET {{api}}/participants/{{ride.response.body.$.id}}/receipt
+Authorization: Bearer {{mentee.response.body.$.accessToken}}
+
+### 11. 하차 설문 제출 → 영수증 잠금 해제 + 품질지수 산정 (S-06)
+POST {{api}}/participants/{{ride.response.body.$.id}}/survey
+Authorization: Bearer {{mentee.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "qSatisfaction": 5, "qGoal": 4, "qClarity": 5, "qRecommend": 5, "comment": "방향이 확실해졌어요!" }
+
+### 12. 영수증 다시 조회 → ISSUED, 요약 · 체크리스트 보임 (S-07)
+# @name receipt
+GET {{api}}/participants/{{ride.response.body.$.id}}/receipt
+Authorization: Bearer {{mentee.response.body.$.accessToken}}
+
+### 13. 이행 체크 제출 (S-08) — CHECKLIST_DUE_DAYS=0 일 때 바로 가능
+PATCH {{api}}/receipts/{{receipt.response.body.$.receiptId}}/checklist
+Authorization: Bearer {{mentee.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "items": [
+  { "itemId": {{receipt.response.body.$.items[0].itemId}}, "isDone": true },
+  { "itemId": {{receipt.response.body.$.items[1].itemId}}, "isDone": true },
+  { "itemId": {{receipt.response.body.$.items[2].itemId}}, "isDone": false }
+] }
+
+### 14. 운행리포트 (S-09)
+GET {{api}}/quality/me
+Authorization: Bearer {{mentor.response.body.$.accessToken}}
+
+### 15. 알림함
+GET {{api}}/notifications
+Authorization: Bearer {{mentee.response.body.$.accessToken}}
