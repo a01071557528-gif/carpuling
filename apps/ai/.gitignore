@@ -1,0 +1,15 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+.env
+
+# 평가용 녹음 (개인 음성)
+eval/audio/*
+!eval/audio/.gitkeep

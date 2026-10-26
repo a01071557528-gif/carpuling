@@ -1,0 +1,35 @@
+[project]
+name = "ai"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "av<19",
+    "ctranslate2>=4.7.0",
+    "fastapi>=0.142.2",
+    "faster-whisper>=1.2.1",
+    "jiwer>=4.0.0",
+    "pydantic-settings>=2.15.0",
+    "torch>=2.11.0",
+    "torchaudio>=2.11.0",
+    "uvicorn[standard]>=0.54.0",
+    "websockets>=17.1",
+    "whisperlivekit>=0.2.26",
+]
+
+[project.scripts]
+ai = "ai:main"
+
+[build-system]
+requires = ["uv_build>=0.12.21,<0.13.0"]
+build-backend = "uv_build"
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchaudio = { index = "pytorch-cu128" }
