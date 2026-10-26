@@ -15,7 +15,11 @@
  *                     └> QualityService.calcSession()   (FR-12)
  *   checklist.submitted > QualityService.applyChecklist() (FR-14)
  */
+
+/*이벤트 이름 목록 */
 export const DomainEvent = {
+  //코드에서 부르는 이름 : 실제로 방송되는 글자
+  //다른 파일에서 @OnEvent(DomainEvent.SessionStarted) 형태로 쓰인다.
   SessionStarted: 'session.started',
   SessionEnded: 'session.ended',
   ReceiptCreated: 'receipt.created',
@@ -24,18 +28,23 @@ export const DomainEvent = {
   ChecklistSubmitted: 'checklist.submitted',
 } as const;
 
+
+/*이벤트마다 실어 보내는 데이터 모양*/
+//운행
 export interface SessionStartedEvent {
   sessionId: number;
   startedAt: Date;
 }
 
-export interface SessionEndedEvent {
+//하차
+export interface SessionEndedEvent {  
   sessionId: number;
   mentorId: number;
   participantIds: number[];
   endedAt: Date;
 }
 
+//영수증 생성
 export interface ReceiptCreatedEvent {
   receiptId: number;
   participantId: number;
@@ -43,15 +52,18 @@ export interface ReceiptCreatedEvent {
   checkDueAt: Date;
 }
 
+//구체도 체점
 export interface SpecificityScoredEvent {
   participantId: number;
 }
 
+//설문 제출
 export interface SurveySubmittedEvent {
   participantId: number;
   sessionId: number;
 }
 
+//이행 체크
 export interface ChecklistSubmittedEvent {
   receiptId: number;
   sessionId: number;
