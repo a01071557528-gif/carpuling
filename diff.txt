@@ -1,0 +1,261 @@
+diff --git a/apps/api/src/common/events.ts b/apps/api/src/common/events.ts
+index 6fa8572..5045028 100644
+--- a/apps/api/src/common/events.ts
++++ b/apps/api/src/common/events.ts
+@@ -15,7 +15,11 @@
+  *                     └> QualityService.calcSession()   (FR-12)
+  *   checklist.submitted > QualityService.applyChecklist() (FR-14)
+  */
++
++/*이벤트 이름 목록 */
+ export const DomainEvent = {
++  //코드에서 부르는 이름 : 실제로 방송되는 글자
++  //다른 파일에서 @OnEvent(DomainEvent.SessionStarted) 형태로 쓰인다.
+   SessionStarted: 'session.started',
+   SessionEnded: 'session.ended',
+   ReceiptCreated: 'receipt.created',
+@@ -24,18 +28,23 @@ export const DomainEvent = {
+   ChecklistSubmitted: 'checklist.submitted',
+ } as const;
+ 
++
++/*이벤트마다 실어 보내는 데이터 모양*/
++//운행
+ export interface SessionStartedEvent {
+   sessionId: number;
+   startedAt: Date;
+ }
+ 
+-export interface SessionEndedEvent {
++//하차
++export interface SessionEndedEvent {  
+   sessionId: number;
+   mentorId: number;
+   participantIds: number[];
+   endedAt: Date;
+ }
+ 
++//영수증 생성
+ export interface ReceiptCreatedEvent {
+   receiptId: number;
+   participantId: number;
+@@ -43,15 +52,18 @@ export interface ReceiptCreatedEvent {
+   checkDueAt: Date;
+ }
+ 
++//구체도 체점
+ export interface SpecificityScoredEvent {
+   participantId: number;
+ }
+ 
++//설문 제출
+ export interface SurveySubmittedEvent {
+   participantId: number;
+   sessionId: number;
+ }
+ 
++//이행 체크
+ export interface ChecklistSubmittedEvent {
+   receiptId: number;
+   sessionId: number;
+diff --git a/apps/api/src/common/filters/ws-exception.filter.ts b/apps/api/src/common/filters/ws-exception.filter.ts
+index bbf9207..8b61788 100644
+--- a/apps/api/src/common/filters/ws-exception.filter.ts
++++ b/apps/api/src/common/filters/ws-exception.filter.ts
+@@ -1,5 +1,5 @@
+-import { ArgumentsHost, Catch, HttpException } from '@nestjs/common';
+-import { BaseWsExceptionFilter, WsException } from '@nestjs/websockets';
++import { ArgumentsHost, Catch, HttpException } from '@nestjs/common'; 
++import { BaseWsExceptionFilter, WsException } from '@nestjs/websockets';  //기본 소켓 에러 처리기와 소켓용 에러
+ 
+ /**
+  * Gateway 에서 Service 가 던진 HttpException(403, 404 …)을
+diff --git a/apps/api/src/common/realtime/socket-session.ts b/apps/api/src/common/realtime/socket-session.ts
+index afa1736..c22a656 100644
+--- a/apps/api/src/common/realtime/socket-session.ts
++++ b/apps/api/src/common/realtime/socket-session.ts
+@@ -3,34 +3,45 @@ import type { Socket } from 'socket.io';
+ import { AuthUser } from '../decorators/current-user.decorator';
+ 
+ /** room:join 성공 시 소켓에 기억해 두는 세션별 정보 (매 이벤트마다 DB 조회하지 않기 위함) */
++//메모의 모양
+ export interface JoinedSession {
+   role: 'MENTOR' | 'MENTEE';
+   participantId: number | null;
+ }
+ 
++//소켓 하나에 붙는 메모장 전체
+ export interface SocketData {
+   user: AuthUser;
+-  sessions?: Record<number, JoinedSession>;
++  sessions?: Record<number, JoinedSession>; //Record<number, JoinedSession>은 "세션 번호 → 메모" 모양의 표
+ }
+ 
++//메모장에서 사람 정보 꺼내기, 게이트웨이에서 "누가 보냈지?"
+ export function socketUser(client: Socket): AuthUser {
+   return (client.data as SocketData).user;
+ }
+ 
++//세션방 입장 메모 추가, room:join 성공 직후
+ export function rememberJoin(client: Socket, sessionId: number, info: JoinedSession) {
+   const data = client.data as SocketData;
+   data.sessions = { ...(data.sessions ?? {}), [sessionId]: info };
+ }
+ 
++//세션방 메모 지우기, room:leave
+ export function forgetJoin(client: Socket, sessionId: number) {
+   const data = client.data as SocketData;
+   if (data.sessions) delete data.sessions[sessionId];
+ }
+ 
+ /** room:join 을 먼저 하지 않은 세션에 대한 이벤트는 거부 */
++//소켓의 경비원(socket의 guard 역할)
+ export function requireJoined(client: Socket, sessionId: number, role?: 'MENTOR' | 'MENTEE'): JoinedSession {
+   const joined = (client.data as SocketData).sessions?.[sessionId];
+   if (!joined) throw new WsException('먼저 room:join 으로 세션방에 입장해야 합니다.');
+   if (role && joined.role !== role) throw new WsException(`${role} 만 보낼 수 있는 이벤트입니다.`);
+   return joined;
+ }
++
++/*1. 이 세션방 메모가 없으면 → "먼저 입장하세요"
++2. 역할을 지정했는데 다르면 → “MENTEE 만 보낼 수 있는 이벤트입니다”
++3. 통과하면 메모를 돌려줌. 게이트웨이는 여기서 participantId를 바로 꺼내 써요.
++*/
+\ No newline at end of file
+diff --git a/apps/api/src/infra/database/database.module.ts b/apps/api/src/infra/database/database.module.ts
+index d888d3c..52aa680 100644
+--- a/apps/api/src/infra/database/database.module.ts
++++ b/apps/api/src/infra/database/database.module.ts
+@@ -5,19 +5,19 @@ import { types } from 'pg';
+ 
+ // PostgreSQL BIGINT(20) · NUMERIC(1700) 은 기본적으로 문자열로 반환됩니다.
+ // ID 와 점수를 숫자로 다루기 위해 파서를 바꿉니다. (ID 가 2^53 을 넘을 일은 없음)
+-types.setTypeParser(20, (v) => parseInt(v, 10));
+-types.setTypeParser(1700, (v) => parseFloat(v));
++types.setTypeParser(20, (v) => parseInt(v, 10));  //10진수로 읽어라: 글자 -> 정수 
++types.setTypeParser(1700, (v) => parseFloat(v));  //글자 -> 정수
+ 
+ @Module({
+   imports: [
+-    TypeOrmModule.forRootAsync({
+-      inject: [ConfigService],
+-      useFactory: (config: ConfigService) => ({
+-        type: 'postgres',
++    TypeOrmModule.forRootAsync({  //DB 연결 설정
++      inject: [ConfigService],  //그 함수에 .env 읽는 도구를 넣어라
++      useFactory: (config: ConfigService) => ({ //.env를 읽은 다음에 설정을 만들어라
++        type: 'postgres', //DB 종류는 PostgreSQL
+         url: config.getOrThrow<string>('DATABASE_URL'),
+         autoLoadEntities: true, // 각 모듈의 forFeature([...]) 엔티티를 자동 등록
+         synchronize: config.get<boolean>('DB_SYNC') ?? false,
+-        logging: ['error', 'warn'],
++        logging: ['error', 'warn'], //SQL 로그는 에러와 경고만 터미널에 보여줌
+       }),
+     }),
+   ],
+diff --git a/apps/api/src/infra/redis/redis-io.adapter.ts b/apps/api/src/infra/redis/redis-io.adapter.ts
+index 562ff4e..88a6560 100644
+--- a/apps/api/src/infra/redis/redis-io.adapter.ts
++++ b/apps/api/src/infra/redis/redis-io.adapter.ts
+@@ -7,32 +7,40 @@ import { TokenService } from '../../modules/auth/token.service';
+ 
+ /**
+  * Socket.io 서버 설정
+- *  1) Redis Adapter: 서버가 여러 대여도 같은 room 에 브로드캐스트 (NFR-04, 설계서 2-6 ⑤)
++ *  1) Redis Adapter: 서버가 여러 대여도 같은 room 에 브로드캐스트 
+  *  2) 연결 시 JWT 인증: io(url, { auth: { token } }) → socket.data.user 에 저장
+  */
+ export class RedisIoAdapter extends IoAdapter {
+-  private readonly redisLogger = new Logger(RedisIoAdapter.name);
+-  private adapterConstructor?: ReturnType<typeof createAdapter>;
++  private readonly redisLogger = new Logger(RedisIoAdapter.name); //터미널에 로그를 찍는 도구
++  private adapterConstructor?: ReturnType<typeof createAdapter>;  //Redis Adapter를 담아 둘 칸
+ 
+   constructor(
+-    private readonly app: INestApplicationContext,
+-    private readonly corsOrigin: boolean | string[],
++    private readonly app: INestApplicationContext,  //NestJS 앱 전체
++    private readonly corsOrigin: boolean | string[],  //어느 주소의 프론트가 연결해도 되는지. 
++    //.env의 CORS_ORIGIN=http://localhost:3001이 여기로 들어옴
+   ) {
+     super(app);
+   }
+ 
++  //Redis 무전기 준비
+   async connectToRedis(url: string) {
+-    const pubClient = new Redis(url);
+-    const subClient = pubClient.duplicate();
++    //Redis 연결을 두 개 만듬
++    const pubClient = new Redis(url); //(publish = 말하기): "이 방에 보내 주세요"를 Redis에 올림
++    const subClient = pubClient.duplicate();  //(subscribe = 듣기): 다른 서버가 올린 방송을 계속 들음
+     this.adapterConstructor = createAdapter(pubClient, subClient);
+     this.redisLogger.log('Socket.io Redis Adapter 연결 완료');
+   }
+ 
++  //소켓 서버 만들기
++  //CORS 설정만 덧붙임
++  //CORS는 브라우저의 보안 규칙임. 프론트(3001번)와 백엔드(3000번)는 포트가 달라서 다른 사이트로 취급된다. 
++  //백엔드가 “3001번은 허락할게”라고 해 줘야 브라우저가 연결을 허락한다.
+   createIOServer(port: number, options?: ServerOptions): Server {
+     const server: Server = super.createIOServer(port, {
+       ...options,
+       cors: { origin: this.corsOrigin, credentials: true },
+     });
++    //앞에서 준비한 Redis Adapter를 끼움
+     if (this.adapterConstructor) server.adapter(this.adapterConstructor);
+ 
+     const tokens = this.app.get(TokenService);
+diff --git a/apps/api/src/infra/redis/redis.module.ts b/apps/api/src/infra/redis/redis.module.ts
+index 9a1e46c..3638f13 100644
+--- a/apps/api/src/infra/redis/redis.module.ts
++++ b/apps/api/src/infra/redis/redis.module.ts
+@@ -2,20 +2,22 @@ import { Global, Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+ import { ConfigService } from '@nestjs/config';
+ import Redis from 'ioredis';
+ 
+-export const REDIS = Symbol('REDIS');
++export const REDIS = Symbol('REDIS'); //Redis 연결에 붙이는 이름표
+ 
+ /** 캐시 · 미터기 상태 · 몰입도 집계용 Redis 클라이언트. 서비스에서 @Inject(REDIS) redis: Redis */
+-@Global()
++@Global() //모든 모듈에서 바로 쓸 수 있게
+ @Module({
+   providers: [
+     {
+       provide: REDIS,
+-      inject: [ConfigService],
++      inject: [ConfigService],  //.env 읽는 도구를 받아서
+       useFactory: (config: ConfigService) => new Redis(config.getOrThrow<string>('REDIS_URL')),
++      //Redis 연결을 하나 만든다.
+     },
+   ],
+   exports: [REDIS],
+ })
++//서버가 꺼질 때 Redis 연결을 닫는 부분
+ export class RedisModule implements OnApplicationShutdown {
+   constructor(@Inject(REDIS) private readonly redis: Redis) {}
+ 
+diff --git a/package.json b/package.json
+index 385bdd6..8e2bbb5 100644
+--- a/package.json
++++ b/package.json
+@@ -1,12 +1,18 @@
+ {
+   "name": "carpuling",
+   "private": true,
+-  "workspaces": ["packages/shared", "apps/api"],
++  "workspaces": [
++    "packages/shared",
++    "apps/api"
++  ],
+   "scripts": {
+     "build:shared": "npm run build -w @carpuling/shared",
+     "dev:api": "npm run build:shared && npm run start:dev -w @carpuling/api",
+     "build": "npm run build:shared && npm run build -w @carpuling/api",
+     "infra:up": "docker compose up -d",
+     "infra:down": "docker compose down"
++  },
++  "allowScripts": {
++    "mediasoup@3.31.0": true
+   }
+ }

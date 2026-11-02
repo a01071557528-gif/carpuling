@@ -115,9 +115,10 @@ export class RoomGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
  
   @SubscribeMessage(ClientEvents.MEDIA_PRODUCE)
   async produce(@ConnectedSocket() client: Socket, @MessageBody() dto: ProduceDto) {
-    requireJoined(client, dto.sessionId);
+    const joined = requireJoined(client, dto.sessionId);
     const user = socketUser(client);
-    const producer = await this.mediasoup.produce(user.userId, dto);
+    // 역할은 클라이언트가 보낸 값이 아니라 입장할 때 서버가 확인한 값을 씀 (STT 대화록의 role)
+    const producer = await this.mediasoup.produce(user.userId, dto, joined.role);
     client.to(rooms.session(dto.sessionId)).emit(ServerEvents.MEDIA_NEW_PRODUCER, {
       producerId: producer.id,
       userId: user.userId,
@@ -172,4 +173,3 @@ export class RoomGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     this.server.to(rooms.session(sessionId)).emit(ServerEvents.ROOM_PARTICIPANTS, payload);
   }
 }
- 

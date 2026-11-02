@@ -31,3 +31,31 @@ export interface AnalyzeParticipantResponse {
   /** 멘티 발화 구체도 0 ~ 100 */
   specificityScore: number;
 }
+
+// ───────── STT 분기 (화상 통화 오디오 → AI) ─────────
+// 포트 하나 = 목소리 하나. AI 는 이 포트로 오는 소리를 speakerId 의 발화로 처리합니다.
+
+/** POST {AI_BASE_URL}/v1/stt/streams — "이 사람 목소리를 받을 문(UDP 포트)을 열어 줘" */
+export interface OpenSttStreamRequest {
+  sessionId: number;
+  /** 이 포트로 오는 소리의 주인 (users.user_id) */
+  speakerId: number;
+  role: 'MENTOR' | 'MENTEE';
+  /** 대화록 startMs · endMs 기준 = 운행 시작 시각 (ISO 문자열) */
+  sessionStartedAt: string;
+  /** AI 가 SDP 를 만들어 RTP 를 받는 데 필요한 값 */
+  rtp: {
+    codec: 'opus';
+    clockRate: number;
+    channels: number;
+    payloadType: number;
+    ssrc: number;
+  };
+}
+
+/** 201 — AI 가 열어 둔 포트. 백엔드는 여기로 RTP(opus) 를 보냅니다. */
+export interface OpenSttStreamResponse {
+  streamId: string;
+  ip: string;
+  port: number;
+}

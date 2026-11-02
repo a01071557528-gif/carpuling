@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>카풀링 화상 테스트</title>
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --card: #fff;
+        --ink: #1d2330;
+        --quiet: #6b7280;
+        --line: #e5e7eb;
+        --accent: #2563eb;
+        --bad: #dc2626;
+        --good: #16a34a;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          "Malgun Gothic",
+          sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      main {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 24px 16px 48px;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 4px;
+      }
+      .sub {
+        color: var(--quiet);
+        font-size: 14px;
+        margin: 0 0 20px;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: end;
+      }
+      label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 13px;
+        color: var(--quiet);
+      }
+      input[type="text"],
+      input[type="password"],
+      input[type="number"] {
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        font-size: 14px;
+        min-width: 160px;
+      }
+      .check {
+        flex-direction: row;
+        align-items: center;
+        gap: 6px;
+        color: var(--ink);
+      }
+      button {
+        padding: 9px 16px;
+        border: 0;
+        border-radius: 6px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      button.ghost {
+        background: #fff;
+        color: var(--ink);
+        border: 1px solid var(--line);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .presets {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 12px;
+      }
+      .tile {
+        background: #111827;
+        border-radius: 10px;
+        overflow: hidden;
+        position: relative;
+        aspect-ratio: 4 / 3;
+      }
+      .tile video {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+      .tile .name {
+        position: absolute;
+        left: 8px;
+        bottom: 8px;
+        background: rgba(0, 0, 0, 0.6);
+        color: #fff;
+        font-size: 13px;
+        padding: 3px 8px;
+        border-radius: 4px;
+      }
+      .empty {
+        color: var(--quiet);
+        font-size: 14px;
+        padding: 24px;
+        text-align: center;
+        border: 1px dashed var(--line);
+        border-radius: 10px;
+      }
+      #log {
+        font-family: ui-monospace, Consolas, monospace;
+        font-size: 12px;
+        background: #0f172a;
+        color: #e2e8f0;
+        border-radius: 8px;
+        padding: 12px;
+        height: 220px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+        margin: 0;
+      }
+      .ok {
+        color: #86efac;
+      }
+      .err {
+        color: #fca5a5;
+      }
+      #status {
+        font-size: 14px;
+        margin-left: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>🚕 카풀링 화상 테스트</h1>
+      <p class="sub">
+        탭 두 개를 열어 한쪽은 멘토, 한쪽은 멘티로 입장하세요. 서로 영상이
+        보이면 mediasoup 연결 성공이에요.
+      </p>
+
+      <section class="card">
+        <div class="presets">
+          <button class="ghost" id="asMentor">멘토로 채우기</button>
+          <button class="ghost" id="asMentee">멘티로 채우기</button>
+        </div>
+        <div class="row">
+          <label
+            >백엔드 주소
+            <input type="text" id="api" value="http://localhost:3000"
+          /></label>
+          <label
+            >이메일 <input type="text" id="email" value="mentor@test.com"
+          /></label>
+          <label
+            >비밀번호 <input type="password" id="password" value="password123"
+          /></label>
+          <label
+            >세션 번호
+            <input
+              type="number"
+              id="sessionId"
+              value="1"
+              min="1"
+              style="min-width: 90px"
+          /></label>
+          <label class="check"
+            ><input type="checkbox" id="fake" /> 가짜 영상 (카메라 없이)</label
+          >
+          <button id="start">입장하기</button>
+          <button class="ghost" id="leave" disabled>나가기</button>
+          <span id="status">대기 중</span>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="grid" id="videos">
+          <div class="empty" id="empty">입장하면 여기에 영상이 나와요.</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <pre id="log"></pre>
+      </section>
+    </main>
+
+    <script type="module">
+      import * as mediasoupClient from "https://esm.sh/mediasoup-client@3";
+      import { io } from "https://esm.sh/socket.io-client@4";
+
+      const $ = (id) => document.getElementById(id);
+      const logEl = $("log");
+      function log(msg, kind = "") {
+        const line = document.createElement("div");
+        line.className = kind;
+        line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        logEl.appendChild(line);
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+      function setStatus(text) {
+        $("status").textContent = text;
+      }
+
+      $("asMentor").onclick = () => {
+        $("email").value = "mentor@test.com";
+      };
+      $("asMentee").onclick = () => {
+        $("email").value = "mentee@test.com";
+      };
+
+      let socket, device, sendTransport, recvTransport, localStream, sessionId;
+      let recvReady; // recv transport 준비 전에 온 새 영상 알림을 기다리게 함
+      const names = new Map(); // userId → 이름 (room:participants)
+      const tiles = new Map(); // userId → { el, stream }
+      const consumers = new Map(); // producerId → { consumer, userId }
+
+      /** 서버에 보내고 ack(답장)를 기다림. 서버 에러는 exception 이벤트로 오므로 10초 타임아웃 */
+      async function ask(event, data) {
+        try {
+          return await socket.timeout(10000).emitWithAck(event, data);
+        } catch {
+          throw new Error(
+            `${event} 응답이 없어요 (위 로그의 서버 에러를 확인하세요)`,
+          );
+        }
+      }
+
+      function tileFor(userId, label) {
+        $("empty")?.remove();
+        let t = tiles.get(userId);
+        if (!t) {
+          const el = document.createElement("div");
+          el.className = "tile";
+          el.innerHTML =
+            '<video autoplay playsinline></video><span class="name"></span>';
+          $("videos").appendChild(el);
+          t = { el, stream: new MediaStream() };
+          el.querySelector("video").srcObject = t.stream;
+          tiles.set(userId, t);
+        }
+        t.el.querySelector(".name").textContent = label;
+        return t;
+      }
+
+      function refreshNames() {
+        for (const [userId, t] of tiles) {
+          if (userId === "me") continue;
+          t.el.querySelector(".name").textContent =
+            names.get(userId) ?? `회원 ${userId}`;
+        }
+      }
+
+      /** 가짜 영상: 카메라가 없거나 같은 컴퓨터에서 카메라를 두 탭이 못 쓸 때 */
+      function fakeStream(label) {
+        const canvas = Object.assign(document.createElement("canvas"), {
+          width: 640,
+          height: 480,
+        });
+        const ctx = canvas.getContext("2d");
+        const hue = Math.floor(Math.random() * 360);
+        let t = 0;
+        (function draw() {
+          t += 1;
+          ctx.fillStyle = `hsl(${(hue + t) % 360} 60% 45%)`;
+          ctx.fillRect(0, 0, 640, 480);
+          ctx.fillStyle = "#fff";
+          ctx.font = "bold 40px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(label, 320, 230);
+          ctx.font = "24px sans-serif";
+          ctx.fillText(new Date().toLocaleTimeString(), 320, 280);
+          requestAnimationFrame(draw);
+        })();
+        return canvas.captureStream(15);
+      }
+
+      async function consumeOne({ producerId, userId }) {
+        await recvReady;
+        if (consumers.has(producerId)) return;
+        const res = await ask("media:consume", {
+          sessionId,
+          transportId: recvTransport.id,
+          producerId,
+          rtpCapabilities: device.rtpCapabilities,
+        });
+        const consumer = await recvTransport.consume({
+          id: res.id,
+          producerId: res.producerId,
+          kind: res.kind,
+          rtpParameters: res.rtpParameters,
+        });
+        consumers.set(producerId, { consumer, userId });
+        const t = tileFor(userId, names.get(userId) ?? `회원 ${userId}`);
+        t.stream.addTrack(consumer.track);
+        log(
+          `받기 시작: ${names.get(userId) ?? `회원 ${userId}`}의 ${res.kind}`,
+          "ok",
+        );
+      }
+
+      function removeProducer(producerId) {
+        const c = consumers.get(producerId);
+        if (!c) return;
+        c.consumer.close();
+        consumers.delete(producerId);
+        const t = tiles.get(c.userId);
+        if (t) {
+          t.stream.removeTrack(c.consumer.track);
+          if (t.stream.getTracks().length === 0) {
+            t.el.remove();
+            tiles.delete(c.userId);
+          }
+        }
+        log(`영상 끊김: ${names.get(c.userId) ?? `회원 ${c.userId}`}`);
+      }
+
+      $("start").onclick = async () => {
+        $("start").disabled = true;
+        try {
+          const api = $("api").value.replace(/\/$/, "");
+          sessionId = Number($("sessionId").value);
+
+          // 1) 로그인 (REST)
+          setStatus("로그인 중…");
+          const res = await fetch(`${api}/auth/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: $("email").value,
+              password: $("password").value,
+            }),
+          });
+          const body = await res.json();
+          if (!res.ok)
+            throw new Error(`로그인 실패 (${res.status}): ${body.message}`);
+          log(`로그인 성공: ${$("email").value}`, "ok");
+
+          // 2) 소켓 연결 (토큰은 auth 칸에)
+          socket = io(api, { auth: { token: body.accessToken } });
+          await new Promise((resolve, reject) => {
+            socket.once("connect", resolve);
+            socket.once("connect_error", (e) =>
+              reject(new Error(`소켓 연결 실패: ${e.message}`)),
+            );
+          });
+          log("소켓 연결됨", "ok");
+          socket.on("exception", (e) =>
+            log(`서버 에러 (${e.status}): ${JSON.stringify(e.message)}`, "err"),
+          );
+          socket.on("room:participants", ({ members }) => {
+            for (const m of members)
+              names.set(
+                m.userId,
+                `${m.name} (${m.role === "MENTOR" ? "멘토" : "멘티"})`,
+              );
+            refreshNames();
+          });
+          socket.on("media:newProducer", (p) =>
+            consumeOne(p).catch((e) => log(e.message, "err")),
+          );
+          socket.on("media:producerClosed", ({ producerId }) =>
+            removeProducer(producerId),
+          );
+          socket.on("session:ended", () => {
+            log("운행이 종료됐어요", "ok");
+            cleanup();
+          });
+
+          // 3) 세션방 입장 → 코덱 목록으로 Device 준비
+          setStatus("입장 중…");
+          const join = await ask("room:join", { sessionId });
+          log(`입장: 역할 ${join.role}`, "ok");
+          if (!join.rtpCapabilities)
+            throw new Error(
+              "rtpCapabilities 가 null 이에요. 서버에 mediasoup 이 연결됐는지 확인하세요.",
+            );
+          device = new mediasoupClient.Device();
+          await device.load({ routerRtpCapabilities: join.rtpCapabilities });
+
+          // 4) 보내기 통로
+          const s = await ask("media:createTransport", {
+            sessionId,
+            direction: "send",
+          });
+          sendTransport = device.createSendTransport(s);
+          sendTransport.on("connect", ({ dtlsParameters }, cb, eb) =>
+            ask("media:connectTransport", {
+              sessionId,
+              transportId: sendTransport.id,
+              dtlsParameters,
+            }).then(() => cb(), eb),
+          );
+          sendTransport.on("produce", ({ kind, rtpParameters }, cb, eb) =>
+            ask("media:produce", {
+              sessionId,
+              transportId: sendTransport.id,
+              kind,
+              rtpParameters,
+            }).then(({ id }) => cb({ id }), eb),
+          );
+          sendTransport.on("connectionstatechange", (st) =>
+            log(`보내기 통로: ${st}`, st === "failed" ? "err" : ""),
+          );
+
+          // 5) 받기 통로
+          let markReady;
+          recvReady = new Promise((r) => (markReady = r));
+          const r = await ask("media:createTransport", {
+            sessionId,
+            direction: "recv",
+          });
+          recvTransport = device.createRecvTransport(r);
+          recvTransport.on("connect", ({ dtlsParameters }, cb, eb) =>
+            ask("media:connectTransport", {
+              sessionId,
+              transportId: recvTransport.id,
+              dtlsParameters,
+            }).then(() => cb(), eb),
+          );
+          recvTransport.on("connectionstatechange", (st) =>
+            log(`받기 통로: ${st}`, st === "failed" ? "err" : ""),
+          );
+          markReady();
+
+          // 6) 내 영상 보내기
+          setStatus("카메라 준비 중…");
+          const myLabel = `나 (${join.role === "MENTOR" ? "멘토" : "멘티"})`;
+          if ($("fake").checked) {
+            localStream = fakeStream(myLabel);
+          } else {
+            try {
+              localStream = await navigator.mediaDevices.getUserMedia({
+                video: true,
+                audio: true,
+              });
+            } catch (e) {
+              log(
+                `카메라를 못 열었어요 (${e.name}). 가짜 영상으로 바꿔요.`,
+                "err",
+              );
+              localStream = fakeStream(myLabel);
+            }
+          }
+          const me = tileFor("me", myLabel);
+          me.el.querySelector("video").muted = true; // 내 소리가 다시 들리지 않게
+          for (const track of localStream.getTracks()) {
+            me.stream.addTrack(track);
+            await sendTransport.produce({ track });
+            log(`보내기 시작: ${track.kind}`, "ok");
+          }
+
+          // 7) 이미 나오고 있는 다른 사람 영상 받기
+          const existing = await ask("media:getProducers", { sessionId });
+          for (const p of existing) await consumeOne(p);
+
+          setStatus("✅ 연결됨");
+          $("leave").disabled = false;
+        } catch (e) {
+          log(e.message, "err");
+          setStatus("❌ 실패 (로그 확인)");
+          cleanup();
+        }
+      };
+
+      function cleanup() {
+        localStream?.getTracks().forEach((t) => t.stop());
+        sendTransport?.close();
+        recvTransport?.close();
+        socket?.disconnect();
+        for (const { el } of tiles.values()) el.remove();
+        tiles.clear();
+        consumers.clear();
+        names.clear();
+        socket =
+          device =
+          sendTransport =
+          recvTransport =
+          localStream =
+            undefined;
+        if (!$("empty"))
+          $("videos").innerHTML =
+            '<div class="empty" id="empty">입장하면 여기에 영상이 나와요.</div>';
+        $("start").disabled = false;
+        $("leave").disabled = true;
+      }
+
+      $("leave").onclick = async () => {
+        try {
+          await ask("room:leave", { sessionId });
+        } catch {}
+        cleanup();
+        setStatus("나갔어요");
+        log("세션방에서 나갔어요");
+      };
+    </script>
+  </body>
+</html>
