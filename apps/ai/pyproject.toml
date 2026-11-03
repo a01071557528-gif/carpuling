@@ -9,6 +9,7 @@ dependencies = [
     "ctranslate2>=4.7.0",
     "fastapi>=0.142.2",
     "faster-whisper>=1.2.1",
+    "httpx>=0.28.1",
     "jiwer>=4.0.0",
     "pydantic-settings>=2.15.0",
     "torch>=2.11.0",
@@ -33,3 +34,15 @@ explicit = true
 [tool.uv.sources]
 torch = { index = "pytorch-cu128" }
 torchaudio = { index = "pytorch-cu128" }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.4.1.post1",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]

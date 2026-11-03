@@ -19,19 +19,75 @@ uv run uvicorn ai.main:app --port 8000
 
 ## 현재 API
 
-| 주소 | 설명 |
-|---|---|
-| `GET /health` | 서버 상태 · 사용 중인 STT 모델 |
-| `WS /stt/ws` | 실시간 STT (테스트용). 16kHz PCM을 보내면 자막 JSON을 돌려줌. 연결 1개 = 화자 1명 |
+`/v1/*` 는 모두 `x-internal-key` 헤더 필요 (백엔드 `.env` 의 `INTERNAL_API_KEY` 와 같은 값).
+
+| 주소 | 누가 부름 | 설명 |
+|---|---|---|
+| `GET /health` | - | 서버 상태 · 사용 중인 STT 모델 |
+| `POST /v1/stt/streams` | 백엔드 (운행 시작 · 마이크 켬) | 목소리 하나를 받을 UDP 포트를 열고 `201 { streamId, ip, port }` |
+| `DELETE /v1/stt/streams/{streamId}` | 백엔드 (하차 · 마이크 끔) | 바로 `204`. 마지막 문장 처리 · 전송은 뒤에서 마무리 (없는 스트림은 `404`) |
+| `POST /v1/analyze/participant` | 백엔드 (하차 10초 뒤) | **지금은 가짜 응답** (모양만 계약서와 같음) |
+| `WS /stt/ws` | 테스트용 | 16kHz PCM을 보내면 자막 JSON을 돌려줌 |
+
+## 실시간 자막 흐름
+
+```
+백엔드 mediasoup ──RTP(Opus)──> 포트(5004, 5006 …) ──> FFmpeg ──16kHz PCM──> VAD + Whisper
+                                                                              │
+          백엔드 POST /internal/transcripts  <── TranscriptClient  <── 끝난 문장
+```
+
+- 포트 하나 = 목소리 하나. 포트로 `speakerId` 를 안다
+- 문장은 `. ? !` 로 끝나거나, 무음이 오거나, 8초가 넘으면 잘라서 보낸다
+- `startMs` · `endMs` 는 운행 시작(`sessionStartedAt`) 기준
+- 백엔드가 꺼져 있으면 대기열에 두고 다시 보낸다 (4xx 는 버림)
+
+## 혼자 테스트하기 (백엔드 · 브라우저 없이)
+
+터미널 3개에서:
+
+```bash
+# 1) 가짜 백엔드 — 받은 문장을 화면에 찍음
+uv run uvicorn eval.fake_backend:app --port 3999
+
+# 2) AI 서버
+BACKEND_URL=http://localhost:3999 uv run uvicorn ai.main:app --port 8000
+
+# 3) 포트 열기 → 음성 파일을 Opus RTP 로 흘려보내기 → 닫기
+curl -X POST localhost:8000/v1/stt/streams -H 'x-internal-key: change-me-internal' \
+  -H 'content-type: application/json' \
+  -d '{"sessionId":1,"speakerId":3,"role":"MENTEE","sessionStartedAt":"2026-11-03T00:00:00Z",
+       "rtp":{"codec":"opus","clockRate":48000,"channels":2,"payloadType":100,"ssrc":1234}}'
+eval/fake_sfu.sh 내음성.m4a 5004
+curl -X DELETE localhost:8000/v1/stt/streams/1-3-5004 -H 'x-internal-key: change-me-internal'
+```
+
+실제 백엔드와 붙일 때는 백엔드 `.env` 에 `AI_MOCK=false`, `AI_BASE_URL=http://localhost:8000`.
+
+## 테스트
+
+```bash
+uv run pytest
+```
 
 ## 폴더 구조
 
 ```
 src/ai/
-├── main.py        FastAPI 앱 (모델은 시작할 때 한 번만 로드)
-├── config.py      .env 설정
+├── main.py                 FastAPI 앱 (모델은 시작할 때 한 번만 로드)
+├── config.py               .env 설정
+├── auth.py                 x-internal-key 검사
+├── schemas.py              백엔드와 주고받는 JSON 모양 (ai-client.types.ts 와 같음)
+├── routers/
+│   ├── stt_streams.py      POST · DELETE /v1/stt/streams
+│   └── analyze.py          POST /v1/analyze/participant (가짜 응답)
 └── stt/
-    ├── engine.py  faster-whisper + WhisperLiveKit 엔진
-    └── filters.py 환각(무음 구간 가짜 문장) 필터
-eval/              STT 평가 스크립트 (녹음 파일은 개인 음성이라 Git에 올리지 않음)
+    ├── engine.py           faster-whisper + WhisperLiveKit 엔진
+    ├── filters.py          환각(무음 구간 가짜 문장) 필터
+    ├── rtp.py              포트 배정 · SDP
+    ├── streams.py          포트별 FFmpeg → STT → 전송
+    ├── segments.py         끝난 문장 골라내기
+    └── transcript_client.py  백엔드로 전송 + 재전송
+tests/                      pytest
+eval/                       STT 평가 · 가짜 SFU · 가짜 백엔드 (녹음 파일은 개인 음성이라 Git에 올리지 않음)
 ```
