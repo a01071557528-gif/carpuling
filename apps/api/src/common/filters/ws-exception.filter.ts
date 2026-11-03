@@ -1,5 +1,5 @@
-import { ArgumentsHost, Catch, HttpException } from '@nestjs/common';
-import { BaseWsExceptionFilter, WsException } from '@nestjs/websockets';
+import { ArgumentsHost, Catch, HttpException } from '@nestjs/common'; 
+import { BaseWsExceptionFilter, WsException } from '@nestjs/websockets';  //기본 소켓 에러 처리기와 소켓용 에러
 
 /**
  * Gateway 에서 Service 가 던진 HttpException(403, 404 …)을
