@@ -14,6 +14,12 @@ const ROLE_OPTIONS = [
 const inputClass =
   "h-12 w-full rounded-xl border border-line bg-white px-4 text-[15px] outline-none transition placeholder:text-ink-muted/70 focus:border-ink";
 
+/** 로그인 후 돌아갈 경로 (?next=/ride/K7F29Q). 외부 주소로 튕기지 않도록 내부 경로만 허용 */
+function nextPath() {
+  const next = new URLSearchParams(window.location.search).get("next");
+  return next?.startsWith("/") && !next.startsWith("//") ? next : null;
+}
+
 export default function LoginForm() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -36,7 +42,7 @@ export default function LoginForm() {
         return;
       }
       saveAuth(auth);
-      router.replace(homeOf(auth.user.role));
+      router.replace(nextPath() ?? homeOf(auth.user.role));
     } catch (err) {
       setError(err instanceof Error ? err.message : "로그인에 실패했습니다.");
     } finally {

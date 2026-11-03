@@ -53,3 +53,54 @@ export function getSession(token: string, id: number) {
 export function startSession(token: string, id: number) {
   return api<Session>(`/sessions/${id}/start`, { method: "PATCH", token });
 }
+
+/** S-03 호출 코드로 택시 정보 조회 */
+export interface InviteSession extends Session {
+  mentor: {
+    userId: number;
+    name: string;
+    company: string | null;
+    jobTitle: string | null;
+    careerYears: number | null;
+    /** DB numeric 이라 문자열로 올 수 있음 */
+    cumulativeQi: number | string;
+  };
+  currentParticipants: number;
+}
+
+export function getSessionByCode(token: string, code: string) {
+  return api<InviteSession>(`/sessions/invite/${encodeURIComponent(code)}`, { token });
+}
+
+export interface JoinSessionInput {
+  /** 목적지(멘토링 목표) 10자 이상 */
+  destination: string;
+  /** 준비도 1 ~ 5 (READINESS_LABELS) */
+  readinessLevel: number;
+}
+
+/** S-03 탑승 — 응답 id 가 participantId (설문 · 영수증에 사용) */
+export function joinSession(token: string, sessionId: number, input: JoinSessionInput) {
+  return api<{ id: number; sessionId: number }>(`/sessions/${sessionId}/participants`, {
+    method: "POST",
+    token,
+    body: JSON.stringify(input),
+  });
+}
+
+const participantKey = (sessionId: number) => `carpuling.participant.${sessionId}`;
+
+export function saveParticipantId(sessionId: number, participantId: number) {
+  try {
+    localStorage.setItem(participantKey(sessionId), String(participantId));
+  } catch {}
+}
+
+export function loadParticipantId(sessionId: number): number | null {
+  try {
+    const raw = localStorage.getItem(participantKey(sessionId));
+    return raw ? Number(raw) : null;
+  } catch {
+    return null;
+  }
+}
