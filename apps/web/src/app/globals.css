@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+/* 카풀링 디자인 토큰 — 택시 노랑 · 블랙 */
+@theme {
+  --color-taxi: #ffc800;
+  --color-taxi-soft: #fff4d1;
+  --color-ink: #141414;
+  --color-ink-muted: #8a8a8a;
+  --color-line: #e3e3e3;
+  --color-surface: #efefef;
+  --font-sans: var(--font-noto-sans-kr), system-ui, sans-serif;
+}
+
+body {
+  background: #ffffff;
+  color: var(--color-ink);
+}
