@@ -21,6 +21,7 @@ import {
 } from '../../common/events';
 import { AiClientService } from '../../infra/ai-client/ai-client.service';
 import { Jobs, Queues, jobId } from '../../infra/queue/queue.constants';
+import { CHECKLIST_GRACE_DAYS } from '../quality/quality.formula';
 import { SessionParticipant } from '../session/entities/session-participant.entity';
 import { Session } from '../session/entities/session.entity';
 import { TranscriptService } from '../transcript/transcript.service';
@@ -173,6 +174,10 @@ export class ReceiptService {
     if (Date.now() < receipt.checkDueAt.getTime()) {
       throw new BadRequestException(`이행 체크는 ${receipt.checkDueAt.toISOString()} 이후에 가능합니다.`);
     }
+    // D+21 이 지나면 마감 (그 운행은 평균값으로 이미 확정됨)
+    if (Date.now() >= this.closeAtOf(receipt).getTime()) {
+      throw new BadRequestException('이행 체크 기한(7일)이 지났습니다.');
+    }
 
     const checks = new Map(dto.items.map((i) => [i.itemId, i.isDone]));
     const now = new Date();
@@ -191,6 +196,11 @@ export class ReceiptService {
 
     const done = receipt.items.filter((i) => checks.get(i.id)).length;
     return { receiptId, done, total: receipt.items.length };
+  }
+
+  /** 이행 체크 마감 = 열린 시각 + 7일 */
+  private closeAtOf(r: Receipt) {
+    return new Date(r.checkDueAt.getTime() + CHECKLIST_GRACE_DAYS * DAY_MS);
   }
 
   private toView(p: SessionParticipant, receipt: Receipt | null) {
@@ -215,7 +225,8 @@ export class ReceiptService {
       ...base,
       receiptId: receipt.id,
       status: receipt.status,
-      checkDueAt: receipt.checkDueAt,
+      checkDueAt: receipt.checkDueAt, // 이행 체크 열리는 시각 (D+14)
+      checkCloseAt: this.closeAtOf(receipt), // 이행 체크 마감 시각 (D+21)
       issuedAt: receipt.issuedAt,
       // S-06 ④ 잠긴 영수증 미리보기: 내용은 숨기고 항목 수만 노출
       summary: locked ? null : receipt.summary,

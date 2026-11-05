@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, LessThan, Not, Repository } from 'typeorm';
 import { QualityReportStatus, ReceiptStatus } from '@carpuling/shared';
 import {
+  ChecklistExpiredEvent,
   ChecklistSubmittedEvent,
   DomainEvent,
   SpecificityScoredEvent,
@@ -16,15 +17,28 @@ import { SessionParticipant } from '../session/entities/session-participant.enti
 import { Session } from '../session/entities/session.entity';
 import { MentorProfile } from '../users/entities/mentor-profile.entity';
 import { QualityReport } from './entities/quality-report.entity';
-import { growthToScore, round2, surveyToScore, totalScore } from './quality.formula';
+import {
+  CHECKLIST_GRACE_DAYS,
+  RECENT_LIMIT,
+  checklistToScore,
+  cumulativeScore,
+  growthToScore,
+  imputeChecklistScore,
+  round2,
+  surveyToScore,
+  totalScore,
+} from './quality.formula';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * 운행리포트(멘토 품질지수) — FR-12, FR-14, 설계서 1-10
+ * 운행리포트(멘토 품질지수) — FR-12, FR-14, 설계서 1-10 · 팀 결정(2026-11-02) 은 quality.formula.ts 맨 위 참고
  *
  * 신호가 들어오는 시점마다 세션 리포트를 갱신하고, 멘토 누적값을 다시 계산합니다.
- *   하차 직후 설문 → calcSession()      : 설문 · 몰입도
- *   D+14 이행 체크 → applyChecklist()   : 이행률 (전원 제출 시 FINAL)
- *   다음 멘토링    → applyGrowth()      : 구체도 성장 → "이전" 멘토의 리포트에 반영
+ *   하차 직후 설문        → calcSession()     : 설문 · 몰입도 + 이행률(멘토 평균으로 채움) → 임시 점수
+ *   D+14~21 이행 체크     → applyChecklist()  : 제출한 멘티는 실제 이행률로 교체
+ *   D+21 기한 만료        → applyChecklist()  : 끝까지 미제출이면 평균으로 채운 채 최종 확정
+ *   다음 멘토링           → applyGrowth()     : 구체도 성장 → "이전" 멘토의 리포트에 반영
  * 모든 이력이 quality_reports 에 남아 산정 근거를 추적할 수 있습니다 (NFR-08).
  */
 @Injectable()
@@ -51,12 +65,21 @@ export class QualityService {
     await this.applyChecklist(e.sessionId);
   }
 
+  /** D+21 이행 체크 기한 만료 (notification.processor 가 예약 시각에 발행) */
+  @OnEvent(DomainEvent.ChecklistExpired)
+  async onChecklistExpired(e: ChecklistExpiredEvent) {
+    const receipt = await this.receipts.findOneBy({ id: e.receiptId });
+    if (!receipt) return;
+    const p = await this.participants.findOneBy({ id: receipt.participantId });
+    if (p) await this.applyChecklist(p.sessionId);
+  }
+
   @OnEvent(DomainEvent.SpecificityScored)
   async onSpecificity(e: SpecificityScoredEvent) {
     await this.applyGrowth(e.participantId);
   }
 
-  /** 세션 품질지수: 설문 평균 + 몰입도 평균 (1:N 은 멘티 전체 평균) */
+  /** 세션 품질지수: 설문 평균 + 몰입도 평균 (1:N 은 멘티 전체 평균) + 이행률(아직 없으면 채움) */
   async calcSession(sessionId: number) {
     const session = await this.sessions.findOneByOrFail({ id: sessionId });
     const participantIds = await this.participantIdsOf(sessionId);
@@ -80,27 +103,100 @@ export class QualityService {
     report.surveyScore = survey?.avg != null ? surveyToScore(Number(survey.avg)) : 0;
     // 몰입도 데이터가 없으면(카메라 OFF 등) 0 으로 저장 — 정책 확정 시 수정
     report.engagementScore = engagement?.avg != null ? round2(Number(engagement.avg)) : 0;
+
+    // 임시 점수에도 이행률을 넣음: 아직 제출 전이면 멘토 평균(없으면 전체 평균)으로 채움
+    await this.fillChecklist(report);
     await this.saveWithTotal(report);
   }
 
-  /** D+14 이행률: 제출된(CLOSED) 영수증들의 평균 완료율. 전원 제출 시 FINAL */
+  /** 이행 체크 제출 · 기한 만료 때 이행률을 다시 계산 */
   async applyChecklist(sessionId: number) {
     const report = await this.reports.findOne({ where: { sessionId } });
-    if (!report) return this.logger.warn(`session ${sessionId}: 리포트 없이 이행 체크가 들어옴`);
+    // 설문이 하나도 없으면 리포트가 없음 → 정책상 그 세션은 품질지수에서 제외
+    if (!report) return this.logger.warn(`session ${sessionId}: 리포트 없이 이행 체크가 들어옴 (설문 미제출 세션)`);
+    await this.fillChecklist(report);
+    await this.saveWithTotal(report);
+  }
 
-    const participantIds = await this.participantIdsOf(sessionId);
+  /**
+   * 세션의 이행률 = 멘티별 이행률의 평균
+   *   - 이행 체크 제출(CLOSED)  → 실제 이행률
+   *   - 아직 미제출 · 영수증 생성 전 → 멘토 평균 이행률로 채움 (첫 운행이면 전체 평균)
+   * 모든 멘티가 "제출했거나 기한(D+21)이 지났으면" FINAL 로 확정
+   */
+  private async fillChecklist(report: QualityReport) {
+    const participants = await this.participants.find({ where: { sessionId: report.sessionId } });
+    if (participants.length === 0) return;
+
     const receipts = await this.receipts.find({
-      where: { participantId: In(participantIds) },
+      where: { participantId: In(participants.map((p) => p.id)) },
       relations: { items: true },
     });
-    const closed = receipts.filter((r) => r.status === ReceiptStatus.CLOSED);
-    if (closed.length === 0) return;
+    const byParticipant = new Map(receipts.map((r) => [r.participantId, r]));
 
-    const rates = closed.map((r) => r.items.filter((i) => i.isDone).length / Math.max(r.items.length, 1));
-    report.checklistScore = round2((rates.reduce((a, b) => a + b, 0) / rates.length) * 100);
-    // TODO(정책 미정): 끝까지 제출하지 않는 멘티가 있을 때 언제 FINAL 로 볼지 (설계서 1-9 ※)
-    if (closed.length === receipts.length) report.status = QualityReportStatus.FINAL;
-    await this.saveWithTotal(report);
+    let imputed: number | null = null; // 필요할 때만 한 번 계산
+    const getImputed = async (): Promise<number> => {
+      if (imputed === null) {
+        imputed = imputeChecklistScore(
+          await this.avgActualChecklist(report.mentorId),
+          await this.avgActualChecklist(null),
+        );
+      }
+      return imputed;
+    };
+
+    const now = Date.now();
+    const graceMs = CHECKLIST_GRACE_DAYS * DAY_MS;
+    const scores: number[] = [];
+    let anyImputed = false;
+    let allSettled = true;
+
+    for (const p of participants) {
+      const r = byParticipant.get(p.id);
+      const actual = r && r.status === ReceiptStatus.CLOSED ? this.rateOf(r) : null;
+      if (actual !== null) {
+        scores.push(actual);
+        continue;
+      }
+      scores.push(await getImputed());
+      anyImputed = true;
+      // 영수증이 있고 기한이 지났으면 "미제출로 확정", 아니면 아직 기다리는 중
+      const expired = !!r && now >= r.checkDueAt.getTime() + graceMs;
+      if (!expired) allSettled = false;
+    }
+
+    report.checklistScore = round2(scores.reduce((a, b) => a + b, 0) / scores.length);
+    report.checklistImputed = anyImputed;
+    if (allSettled) report.status = QualityReportStatus.FINAL;
+  }
+
+  /** 영수증 하나의 이행률 0~100 (항목이 없으면 null) */
+  private rateOf(r: Receipt): number | null {
+    const items = r.items ?? [];
+    return checklistToScore(items.filter((i) => i.isDone).length, items.length);
+  }
+
+  /**
+   * 실제 제출된(CLOSED) 이행률의 평균 — 평균으로 "채운" 값은 섞지 않음
+   * @param mentorId 그 멘토의 멘티들만 (null 이면 카풀링 전체)
+   * 데이터가 많아지면 SQL 집계로 바꾸세요. (캡스톤 규모에서는 충분)
+   */
+  private async avgActualChecklist(mentorId: number | null): Promise<number | null> {
+    let participantIds: number[] | null = null;
+    if (mentorId !== null) {
+      const rows = await this.participants.find({ where: { session: { mentorId } }, select: { id: true } });
+      if (rows.length === 0) return null;
+      participantIds = rows.map((r) => r.id);
+    }
+    const closed = await this.receipts.find({
+      where: {
+        status: ReceiptStatus.CLOSED,
+        ...(participantIds ? { participantId: In(participantIds) } : {}),
+      },
+      relations: { items: true },
+    });
+    const rates = closed.map((r) => this.rateOf(r)).filter((v): v is number => v !== null);
+    return rates.length ? round2(rates.reduce((a, b) => a + b, 0) / rates.length) : null;
   }
 
   /**
@@ -135,14 +231,18 @@ export class QualityService {
     );
   }
 
-  /** 멘토 누적 품질지수 = 세션 리포트 total_score 평균 (임시) */
+  /** 멘토 누적 품질지수 — 최근 운행일수록 더 크게 반영 (최근 20회, 임시 · 최종 모두 포함) */
   async recalcMentor(mentorId: number) {
-    const row = await this.reports
+    const rows = await this.reports
       .createQueryBuilder('r')
-      .select('AVG(r.total_score)', 'avg')
+      .innerJoin(Session, 's', 's.session_id = r.session_id')
+      .select('r.total_score', 'total')
       .where('r.mentor_id = :mentorId', { mentorId })
-      .getRawOne<{ avg: number | null }>();
-    await this.mentorProfiles.update({ mentorId }, { cumulativeQi: round2(Number(row?.avg ?? 0)) });
+      .orderBy('s.ended_at', 'DESC')
+      .limit(RECENT_LIMIT)
+      .getRawMany<{ total: string | number }>();
+    const totalsNewestFirst = rows.map((r) => Number(r.total));
+    await this.mentorProfiles.update({ mentorId }, { cumulativeQi: cumulativeScore(totalsNewestFirst) });
   }
 
   /** S-09 운행리포트 대시보드 */
@@ -158,8 +258,11 @@ export class QualityService {
         'r.survey_score AS "surveyScore"',
         'r.engagement_score AS "engagementScore"',
         'r.checklist_score AS "checklistScore"',
+        // true 면 화면에 "이행 체크 전 · 평균값 적용" 표시
+        'r.checklist_imputed AS "checklistImputed"',
         'r.growth_score AS "growthScore"',
         'r.total_score AS "totalScore"',
+        // PROVISIONAL = 임시 점수, FINAL = 최종 점수
         'r.status AS "status"',
       ])
       .where('r.mentor_id = :mentorId', { mentorId })
