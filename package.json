@@ -3,11 +3,13 @@
   "private": true,
   "workspaces": [
     "packages/shared",
-    "apps/api"
+    "apps/api",
+    "apps/web"
   ],
   "scripts": {
     "build:shared": "npm run build -w @carpuling/shared",
     "dev:api": "npm run build:shared && npm run start:dev -w @carpuling/api",
+    "dev:web": "npm run build:shared && npm run dev -w web",
     "build": "npm run build:shared && npm run build -w @carpuling/api",
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down"
