@@ -97,3 +97,22 @@ Authorization: Bearer {{mentor.response.body.$.accessToken}}
 ### 15. 알림함
 GET {{api}}/notifications
 Authorization: Bearer {{mentee.response.body.$.accessToken}}
+
+### 16. (테스트) 두 번째 배차 — 탑승 막기 확인용
+# @name session2
+POST {{api}}/sessions
+Authorization: Bearer {{mentor.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "type": "ONE_ON_ONE", "title": "두 번째 상담", "baseMinutes": 40, "baseFee": 30000, "extraFeePer10min": 5000 }
+
+### 17. (테스트) 두 번째 탑승 — 이행 체크 전이면 막혀야 함, 체크 후엔 통과
+POST {{api}}/sessions/{{session2.response.body.$.id}}/participants
+Authorization: Bearer {{mentee.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "destination": "이력서 피드백 받고 싶어요", "readinessLevel": 3 }
+
+
+
+

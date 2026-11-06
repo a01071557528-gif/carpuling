@@ -26,6 +26,7 @@ export const DomainEvent = {
   SpecificityScored: 'specificity.scored',
   SurveySubmitted: 'survey.submitted',
   ChecklistSubmitted: 'checklist.submitted',
+  ChecklistExpired: 'checklist.expired',
 } as const;
 
 
@@ -67,4 +68,9 @@ export interface SurveySubmittedEvent {
 export interface ChecklistSubmittedEvent {
   receiptId: number;
   sessionId: number;
+}
+
+/** D+21 이행 체크 기한 만료 (미제출이면 평균으로 최종 확정) */
+export interface ChecklistExpiredEvent {
+  receiptId: number;
 }

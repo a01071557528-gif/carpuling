@@ -11,10 +11,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import Redis from 'ioredis';
 import { customAlphabet } from 'nanoid';
 import { Repository } from 'typeorm';
-import { SessionStatus, SessionType, UserRole } from '@carpuling/shared';
+import { ReceiptStatus, SessionStatus, SessionType, UserRole } from '@carpuling/shared';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { DomainEvent, SessionEndedEvent, SessionStartedEvent } from '../../common/events';
 import { REDIS } from '../../infra/redis/redis.module';
+import { CHECKLIST_GRACE_DAYS } from '../quality/quality.formula';
+import { Receipt } from '../receipt/entities/receipt.entity';
 import { CreateSessionDto, JoinSessionDto } from './dto/session.dto';
 import { SessionParticipant } from './entities/session-participant.entity';
 import { Session } from './entities/session.entity';
@@ -92,7 +94,7 @@ export class SessionService {
     };
   }
 
-  /** 1-6 승차: 정원 · 중복 탑승 검사 → participants INSERT(목적지 · 준비도) */
+  /** 1-6 승차: 정원 · 중복 탑승 · 밀린 이행 체크 검사 → participants INSERT(목적지 · 준비도) */
   async join(sessionId: number, menteeId: number, dto: JoinSessionDto) {
     const session = await this.getOrThrow(sessionId);
     if (session.status === SessionStatus.ENDED) throw new BadRequestException('이미 종료된 운행입니다.');
@@ -100,6 +102,16 @@ export class SessionService {
     if (await this.participants.exists({ where: { sessionId, menteeId } })) {
       throw new ConflictException('이미 탑승한 세션입니다.');
     }
+
+    // 지금 체크할 수 있는(D+14~D+21) 영수증이 남아 있으면 먼저 이행 체크를 하게 함
+    const pendingCheck = await this.findPendingChecklist(menteeId);
+    if (pendingCheck) {
+      throw new BadRequestException({
+        message: '지난 운행의 이행 체크를 먼저 해 주세요.',
+        receiptId: pendingCheck.id, // 프론트는 이 영수증의 이행 체크 화면(S-08)으로 보내면 돼요
+      });
+    }
+
     const count = await this.participants.count({ where: { sessionId } });
     if (count >= session.maxParticipants) throw new ConflictException('정원이 가득 찼습니다.');
 
@@ -198,6 +210,23 @@ export class SessionService {
     const participant = await this.participants.findOne({ where: { sessionId, menteeId: userId } });
     if (!participant) throw new ForbiddenException('이 세션의 참여자가 아닙니다.');
     return { role: 'MENTEE', participantId: participant.id, session };
+  }
+
+  /**
+   * 이행 체크가 열려 있는데(D+14 이후) 아직 안 한(ISSUED) 영수증 하나
+   * D+14 전 · D+21(마감) 이후 영수증은 탑승을 막지 않음
+   */
+  private findPendingChecklist(menteeId: number) {
+    return this.participants.manager
+      .getRepository(Receipt)
+      .createQueryBuilder('r')
+      .innerJoin(SessionParticipant, 'p', 'p.participant_id = r.participant_id')
+      .where('p.mentee_id = :menteeId', { menteeId })
+      .andWhere('r.status = :status', { status: ReceiptStatus.ISSUED })
+      .andWhere('r.check_due_at <= NOW()')
+      .andWhere('r.check_due_at > NOW() - make_interval(days => :grace)', { grace: CHECKLIST_GRACE_DAYS })
+      .orderBy('r.check_due_at', 'ASC')
+      .getOne();
   }
 
   async getOrThrow(sessionId: number) {

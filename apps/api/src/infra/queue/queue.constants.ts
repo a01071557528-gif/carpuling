@@ -10,6 +10,7 @@ export const Jobs = {
   SUMMARIZE_SESSION: 'summarize-session',
   SURVEY_REMIND: 'survey-remind',
   CHECKLIST_REMIND: 'checklist-remind',
+  CHECKLIST_FINALIZE: 'checklist-finalize',
 } as const;
 
 /**
@@ -20,4 +21,6 @@ export const jobId = {
   summarize: (sessionId: number) => `summarize-${sessionId}`,
   surveyRemind: (participantId: number) => `survey-remind-${participantId}`,
   checklistRemind: (receiptId: number) => `checklist-remind-${receiptId}`,
+  checklistLastRemind: (receiptId: number) => `checklist-last-remind-${receiptId}`,
+  checklistFinalize: (receiptId: number) => `checklist-finalize-${receiptId}`,
 };
