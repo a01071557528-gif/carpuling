@@ -46,5 +46,5 @@ export function clearAuth() {
   } catch {}
 }
 
-/** 로그인 후 역할별 홈 (멘토 → 배차 관리, 멘티 → 내 영수증) */
-export const homeOf = (role: UserRole) => (role === "MENTOR" ? "/mentor" : "/mentee");
+/** 로그인 후 이동할 홈 (멘토 · 멘티 공용, 역할에 따라 화면 내용만 달라짐) */
+export const HOME_PATH = "/home";

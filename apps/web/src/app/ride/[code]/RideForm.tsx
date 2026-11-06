@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { READINESS_LABELS, SessionStatus, SessionType, UserRole } from "@carpuling/shared";
+import { READINESS_LABELS, SessionStatus, SessionType } from "@carpuling/shared";
 import { ApiError } from "@/lib/api";
 import { loadAuth } from "@/lib/auth";
 import { getSessionByCode, joinSession, saveParticipantId, type InviteSession } from "@/lib/sessions";
@@ -32,16 +32,13 @@ export default function RideForm({ code }: { code: string }) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // 멘티 로그인 확인 → 택시 정보 조회 (로그인 안 됐으면 로그인 후 이 링크로 복귀)
+  // 로그인 확인 → 택시 정보 조회 (로그인 안 됐으면 로그인 후 이 링크로 복귀). 멘토도 손님으로 탑승 가능
   useEffect(() => {
     const auth = loadAuth();
     if (!auth) return router.replace(`/login?next=${encodeURIComponent(`/ride/${code}`)}`);
 
     let cancelled = false;
-    (async () => {
-      if (auth.user.role !== UserRole.MENTEE) throw new Error("멘티 계정으로 로그인해야 탑승할 수 있어요.");
-      return getSessionByCode(auth.accessToken, normalizeCode(code));
-    })()
+    getSessionByCode(auth.accessToken, normalizeCode(code))
       .then((s) => !cancelled && setSession(s))
       .catch((err) => !cancelled && setLoadError(err instanceof Error ? err.message : "택시 정보를 불러오지 못했습니다."));
     return () => {

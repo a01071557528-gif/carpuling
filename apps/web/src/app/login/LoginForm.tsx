@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { UserRole } from "@carpuling/shared";
-import { homeOf, login, saveAuth } from "@/lib/auth";
+import { HOME_PATH, login, saveAuth } from "@/lib/auth";
 
 const ROLE_OPTIONS = [
   { value: UserRole.MENTOR, emoji: "🚕", label: "멘토", sub: "택시기사" },
@@ -42,7 +42,7 @@ export default function LoginForm() {
         return;
       }
       saveAuth(auth);
-      router.replace(nextPath() ?? homeOf(auth.user.role));
+      router.replace(nextPath() ?? HOME_PATH);
     } catch (err) {
       setError(err instanceof Error ? err.message : "로그인에 실패했습니다.");
     } finally {
