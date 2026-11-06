@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Socket } from "socket.io-client";
 import {
   ClientEvents,
@@ -14,11 +14,13 @@ import {
   type MeterWarnPayload,
   type RoomJoinAck,
   type RoomParticipantsPayload,
+  type ChatMessagePayload,
   type SttSegmentPayload,
 } from "@carpuling/shared";
 import { loadAuth } from "@/lib/auth";
 import { MediaRoom } from "@/lib/media-room";
 import { endSession, getSession, startSession, type Session } from "@/lib/sessions";
+import { getChatHistory } from "@/lib/chat";
 import { ask, connectSocket, exceptionText } from "@/lib/socket";
 
 type Role = "MENTOR" | "MENTEE";
@@ -32,6 +34,16 @@ interface Caption {
 }
 
 const MAX_CAPTIONS = 30;
+const MAX_CHAT = 300;
+type PanelTab = "captions" | "chat" | "questions";
+
+/** 인원 수에 맞춰 영상 칸 수 조절 (회의형: 모두가 모두를 봄) */
+function gridColsClass(count: number) {
+  if (count <= 1) return "";
+  if (count <= 4) return "sm:grid-cols-2";
+  if (count <= 9) return "sm:grid-cols-2 lg:grid-cols-3";
+  return "sm:grid-cols-3 lg:grid-cols-4";
+}
 const roleLabel = (role: Role) => (role === "MENTOR" ? "멘토" : "멘티");
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 const clock = (sec: number) => {
@@ -80,6 +92,10 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
   const [remoteIds, setRemoteIds] = useState<number[]>([]);
 
   const [captions, setCaptions] = useState<Caption[]>([]);
+  const [chat, setChat] = useState<ChatMessagePayload[]>([]);
+  const [tab, setTab] = useState<PanelTab>("captions");
+  const [chatInput, setChatInput] = useState("");
+  const [sendingChat, setSendingChat] = useState(false);
   const [meter, setMeter] = useState<MeterTickPayload | null>(null);
   const [warn, setWarn] = useState<MeterWarnPayload | null>(null);
 
@@ -102,7 +118,7 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
       router.replace(`/login?next=${encodeURIComponent(`/sessions/${sessionId}`)}`);
       return;
     }
-    setMyUserId(auth.user.userId);
+    setMyUserId(Number(auth.user.userId)); // bigint 라 문자열로 올 수 있음
 
     let disposed = false;
     let socket: Socket | null = null;
@@ -156,6 +172,7 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
         setLocalStream(null);
         setPhase("ended");
       });
+      sock.on(ServerEvents.CHAT_MESSAGE, (p: ChatMessagePayload) => setChat((prev) => mergeChat(prev, [p])));
       sock.on(ServerEvents.STT_SEGMENT, (p: SttSegmentPayload) =>
         setCaptions((prev) =>
           [...prev, { key: `${p.speakerId}-${p.startMs}-${prev.length}`, speakerId: p.speakerId, text: p.text }].slice(
@@ -176,6 +193,12 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
       // 3) 세션방 입장
       const join = await ask<RoomJoinAck>(sock, ClientEvents.ROOM_JOIN, { sessionId });
       if (disposed) return;
+      // 1:N 채팅 기록 (재접속 · 중간 탑승 시 이전 대화 보기)
+      if (s.type === SessionType.GROUP) {
+        getChatHistory(auth.accessToken, sessionId)
+          .then((rows) => !disposed && setChat((prev) => mergeChat(prev, rows)))
+          .catch(() => {});
+      }
       setRole(join.role);
       if (!join.rtpCapabilities) throw new Error("화상 서버(mediasoup)가 준비되지 않았어요. 백엔드 로그를 확인해 주세요.");
 
@@ -292,6 +315,23 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
     router.push("/");
   }
 
+  async function onSendChat(e: FormEvent) {
+    e.preventDefault();
+    const sock = socketRef.current;
+    const content = chatInput.trim();
+    if (!sock || !content || sendingChat) return;
+    setSendingChat(true);
+    try {
+      const saved = await ask<ChatMessagePayload>(sock, ClientEvents.CHAT_SEND, { sessionId, content });
+      setChat((prev) => mergeChat(prev, [saved]));
+      setChatInput("");
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "메시지를 보내지 못했어요.");
+    } finally {
+      setSendingChat(false);
+    }
+  }
+
   function onExtend(extend: boolean) {
     const sock = socketRef.current;
     if (!sock) return;
@@ -347,6 +387,9 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
   const isGroupMentee = session?.type === SessionType.GROUP && role === "MENTEE";
   const allowedSec = (meter?.allowedMinutes ?? session?.baseMinutes ?? 0) * 60;
   const overtime = meter ? meter.elapsedSec > allowedSec : false;
+  const isGroup = session?.type === SessionType.GROUP;
+  const mentorUserId = session ? Number(session.mentorId) : null;
+  const questions = chat.filter((m) => m.isQuestion);
   const tiles = [
     { id: "me", userId: myUserId ?? -1, stream: localStream, muted: true, mirror: true, off: !camOn },
     ...remoteIds.map((id) => ({
@@ -357,7 +400,9 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
       mirror: false,
       off: false,
     })),
-  ];
+  ]
+    // 1:N 에서는 멘토 화면을 맨 앞에
+    .sort((a, b) => Number(b.userId === mentorUserId) - Number(a.userId === mentorUserId));
 
   return (
     <div className="flex min-h-screen flex-col bg-ink text-white">
@@ -443,7 +488,7 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
             </div>
           )}
 
-          <div className={`grid flex-1 gap-4 ${tiles.length > 1 ? "sm:grid-cols-2" : ""}`}>
+          <div className={`grid flex-1 content-start gap-4 ${gridColsClass(tiles.length)}`}>
             {tiles.map((t) => (
               <VideoTile
                 key={t.id}
@@ -451,6 +496,7 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
                 muted={t.muted}
                 mirror={t.mirror}
                 off={t.off}
+                badge={isGroup && t.userId === mentorUserId ? "멘토" : null}
                 label={t.id === "me" ? `나${role ? ` (${roleLabel(role)})` : ""}` : nameOf(t.userId)}
               />
             ))}
@@ -462,12 +508,75 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
           </div>
         </section>
 
-        {/* 실시간 자막 · 참여자 */}
-        <aside className="flex min-h-[240px] flex-col rounded-2xl bg-white/5 p-4 lg:max-h-[calc(100vh-170px)]">
-          <h2 className="text-sm font-bold text-taxi">실시간 자막</h2>
-          <p className="mt-1 text-xs text-white/50">운행 중 대화는 AI가 받아 적어 영수증을 만들 때 써요.</p>
-          <CaptionList captions={captions} nameOf={nameOf} live={live} />
-          <h2 className="mt-4 text-sm font-bold text-white/80">접속 중 {members.length}명</h2>
+        {/* 실시간 자막 · (1:N) 채팅 · 질문 · 참여자 */}
+        <aside className="flex min-h-[320px] flex-col rounded-2xl bg-white/5 p-4 lg:max-h-[calc(100vh-170px)]">
+          {isGroup ? (
+            <div role="tablist" aria-label="패널" className="grid grid-cols-3 gap-1 rounded-xl bg-black/30 p-1 text-sm">
+              {(
+                [
+                  ["captions", "자막"],
+                  ["chat", "채팅"],
+                  ["questions", `질문 ${questions.length}`],
+                ] as [PanelTab, string][]
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === key}
+                  onClick={() => setTab(key)}
+                  className={`h-10 rounded-lg font-bold transition ${tab === key ? "bg-taxi text-ink" : "text-white/70 hover:text-white"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <h2 className="text-sm font-bold text-taxi">실시간 자막</h2>
+          )}
+
+          {(!isGroup || tab === "captions") && (
+            <>
+              <p className="mt-2 text-xs text-white/50">운행 중 대화는 AI가 받아 적어 영수증을 만들 때 써요.</p>
+              <CaptionList captions={captions} nameOf={nameOf} live={live} />
+            </>
+          )}
+          {isGroup && tab !== "captions" && (
+            <ChatList
+              messages={tab === "questions" ? questions : chat}
+              myUserId={myUserId}
+              mentorUserId={mentorUserId}
+              members={members}
+              empty={tab === "questions" ? "아직 질문이 없어요. Q. 로 시작하면 질문으로 모여요." : "첫 메시지를 보내 보세요."}
+            />
+          )}
+          {isGroup && tab !== "captions" && (
+            <form onSubmit={onSendChat} className="mt-3 flex gap-2">
+              <label htmlFor="chat-input" className="sr-only">
+                메시지
+              </label>
+              <input
+                id="chat-input"
+                type="text"
+                value={chatInput}
+                maxLength={1000}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder={tab === "questions" ? "Q. 궁금한 점을 적어 주세요" : "메시지 (Q. 로 시작하면 질문)"}
+                className="h-11 min-w-0 flex-1 rounded-lg border border-white/15 bg-black/30 px-3 text-sm text-white outline-none placeholder:text-white/40 focus:border-taxi"
+              />
+              <button
+                type="submit"
+                disabled={!chatInput.trim() || sendingChat}
+                className="h-11 rounded-lg bg-taxi px-4 text-sm font-bold text-ink transition hover:brightness-95 disabled:opacity-50"
+              >
+                보내기
+              </button>
+            </form>
+          )}
+
+          <h2 className="mt-4 text-sm font-bold text-white/80">
+            접속 중 {members.length}명{isGroup && session ? ` · 정원 ${session.maxParticipants}명` : ""}
+          </h2>
           <ul className="mt-2 flex flex-wrap gap-2 text-xs">
             {members.map((m) => (
               <li key={m.userId} className="rounded-full bg-white/10 px-3 py-1">
@@ -525,12 +634,14 @@ function VideoTile({
   mirror,
   off,
   label,
+  badge = null,
 }: {
   stream: MediaStream | null;
   muted: boolean;
   mirror: boolean;
   off: boolean;
   label: string;
+  badge?: string | null;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
   const hasVideo = (stream?.getVideoTracks().length ?? 0) > 0;
@@ -558,7 +669,62 @@ function VideoTile({
           </span>
         </div>
       )}
-      <span className="absolute bottom-3 left-3 rounded-md bg-black/60 px-2.5 py-1 text-xs font-medium">{label}</span>
+      <span className="absolute bottom-3 left-3 flex items-center gap-1.5 rounded-md bg-black/60 px-2.5 py-1 text-xs font-medium">
+        {badge && <span className="rounded bg-taxi px-1.5 py-0.5 text-[11px] font-bold text-ink">{badge}</span>}
+        {label}
+      </span>
+    </div>
+  );
+}
+
+/** 소켓으로 받은 것 · 기록 · 내가 보낸 것이 겹치지 않게 messageId 로 합침 */
+function mergeChat(prev: ChatMessagePayload[], incoming: ChatMessagePayload[]) {
+  const byId = new Map(prev.map((m) => [Number(m.messageId), m]));
+  for (const m of incoming) byId.set(Number(m.messageId), m);
+  return [...byId.values()]
+    .sort((a, b) => new Date(a.sentAt).getTime() - new Date(b.sentAt).getTime())
+    .slice(-MAX_CHAT);
+}
+
+function ChatList({
+  messages,
+  myUserId,
+  mentorUserId,
+  members,
+  empty,
+}: {
+  messages: ChatMessagePayload[];
+  myUserId: number | null;
+  mentorUserId: number | null;
+  members: Member[];
+  empty: string;
+}) {
+  const endRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [messages.length]);
+
+  return (
+    <div className="mt-3 min-h-[160px] flex-1 overflow-y-auto rounded-xl bg-black/30 p-3 text-sm leading-relaxed" aria-live="polite">
+      {messages.length === 0 ? (
+        <p className="text-white/40">{empty}</p>
+      ) : (
+        messages.map((m) => {
+          const mine = Number(m.senderId) === myUserId;
+          const fromMentor = Number(m.senderId) === mentorUserId;
+          return (
+            <p key={m.messageId} className={`mb-2 ${m.isQuestion ? "rounded-lg bg-taxi/10 px-2 py-1.5" : ""}`}>
+              <span className={`mr-2 font-bold ${fromMentor ? "text-taxi" : "text-white/80"}`}>
+                {mine ? "나" : (members.find((x) => Number(x.userId) === Number(m.senderId))?.name ?? m.senderName)}
+                {fromMentor && " (멘토)"}
+              </span>
+              {m.isQuestion && <span className="mr-1 rounded bg-taxi px-1 text-[11px] font-bold text-ink">질문</span>}
+              {m.content}
+            </p>
+          );
+        })
+      )}
+      <div ref={endRef} />
     </div>
   );
 }
