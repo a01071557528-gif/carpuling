@@ -54,6 +54,11 @@ export function startSession(token: string, id: number) {
   return api<Session>(`/sessions/${id}/start`, { method: "PATCH", token });
 }
 
+/** S-04 하차: LIVE → ENDED (1:1 은 멘토 · 멘티 모두, 1:N 은 멘토만) */
+export function endSession(token: string, id: number) {
+  return api<Session>(`/sessions/${id}/end`, { method: "PATCH", token });
+}
+
 /** S-03 호출 코드로 택시 정보 조회 */
 export interface InviteSession extends Session {
   mentor: {
