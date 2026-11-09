@@ -27,13 +27,26 @@ src/
 │   ├── login/                  S-01 로그인
 │   ├── mentor/
 │   │   ├── page.tsx            멘토 홈 (임시: 배차 요청으로 redirect)
-│   │   └── sessions/new/       S-02 배차 요청
-│   └── ride/[code]/            S-03 택시 정보 + 승차 · 목적지 입력
-├── components/AppHeader.tsx    공통 상단바 (멘토 메뉴 옵션)
+│   │   ├── sessions/new/       S-02 배차 요청
+│   │   └── report/             S-09 운행리포트
+│   ├── ride/[code]/            S-03 택시 정보 + 승차 · 목적지 입력
+│   ├── sessions/[id]/          S-04 운행 중 (화상 · 미터기 · 자막 · 채팅)
+│   └── participants/[id]/      id = participantId
+│       ├── survey/             S-06 하차 설문 + 잠긴 영수증 미리보기
+│       ├── receipt/            S-07 영수증 · 실행 체크리스트 · 대화록 · PDF(인쇄)
+│       └── checklist/          S-08 이행 체크
+├── components/
+│   ├── AppHeader.tsx           공통 상단바 (멘토 · 멘티 메뉴 옵션)
+│   └── PageState.tsx           로딩 · 에러 박스
 └── lib/
     ├── api.ts                  fetch 래퍼 (NestJS 에러 → ApiError)
     ├── auth.ts                 로그인 · 토큰 저장 · 역할별 홈
-    └── sessions.ts             세션 생성 · 조회 · 시작 · 탑승, participantId 저장
+    ├── use-auth.ts             로그인 필요 화면 훅 (없거나 401 → /login?next=)
+    ├── sessions.ts             세션 생성 · 조회 · 시작 · 탑승, participantId 저장
+    ├── receipts.ts             설문 · 영수증 · 이행 체크 · 대화록
+    ├── quality.ts              운행리포트 (GET /quality/me)
+    ├── socket.ts · chat.ts     소켓 연결 · 채팅 기록
+    └── media-room.ts           mediasoup 화상
 ```
 
 ## 진행 현황
@@ -45,9 +58,11 @@ src/
 | S-02 배차 요청 | `/mentor/sessions/new` | ✅ | 호출 코드 발급 · 링크 복사/공유 · 탑승 인원 5초 폴링 · 운행 시작 |
 | S-03 승차 · 목적지 | `/ride/[code]` | ✅ | 택시 정보 · 목적지(10자+) · 준비도 1~5 · 탑승 |
 | S-00 홈 (멘토 · 멘티 공용) | `/home` | 🎨 목업 | 역할별 메뉴 · 세션방 만들기/코드 탑승. 멘토 계정은 뱃지로 멘토 모드 ON/OFF (OFF 면 멘티 화면). 로그인 없이 `?role=mentor` · `?role=mentee` 로 확인 |
-| S-04 운행 중 | `/sessions/[id]` | ⬜ | S-02 운행 시작 · S-03 탑승 후 이동하는 곳 (현재 404) |
-| S-06 설문 · S-07 영수증 · S-08 이행 체크 | `/participants/[id]/…` | ⬜ | |
-| S-09 운행리포트 | `/mentor/report` | ⬜ | 상단 메뉴 링크만 있음 |
+| S-04 운행 중 | `/sessions/[id]` | ✅ | 화상 · 1:N · 자막 · 채팅 · 미터기. 하차 시 멘티는 S-06 으로 자동 이동. 몰입도 미연동 |
+| S-06 하차 설문 | `/participants/[id]/survey` | ✅ | 별점 4문항 · 한마디 · 잠긴 영수증 미리보기 (요약 생성 중이면 폴링) |
+| S-07 영수증 | `/participants/[id]/receipt` | ✅ | PENDING 폴링 · 요금(기본+추가) · 대화록 · PDF(인쇄) · 이행 체크 안내 |
+| S-08 이행 체크 | `/participants/[id]/checklist` | ✅ | 열리기 전 · 열림 · 마감 · 제출 완료 상태 |
+| S-09 운행리포트 | `/mentor/report` | ✅ | 누적 QI · 점수 구성 · 추이 차트 · 멘티 한마디. AI 피드백은 백엔드 미구현 |
 
 공통 미구현: 401 시 `/auth/refresh` 재시도, `lib/socket.ts` (탑승 인원 폴링은 소켓 연동 후 교체)
 
@@ -58,6 +73,9 @@ src/
 - **호출 코드 유효기간**: 디자인은 "운행 시작 후 24시간", 백엔드는 발급 후 24시간(Redis TTL) → 화면은 "발급 후 24시간"
 - **준비도 라벨**: 디자인(2 탐색 중 · 4 지원 가능)과 `READINESS_LABELS`(2 기초 다지는 중 · 4 거의 준비됨)가 다름 → 현재 shared 값 사용
 - **자료 첨부 (S-03)**: 업로드 API 없음 → 파일 선택만 되고 전송 안 함
+- **S-09 AI 운행 피드백**: `GET /quality/me` 에 필드 없음 (백엔드 TODO) → 안내 문구 + 멘티 한마디로 대체
+- **S-09 기준 회차**: 디자인은 "최근 10회", 백엔드 누적 QI 는 최근 20회(`RECENT_LIMIT`) → 화면은 20회 기준으로 표시
+- **영수증 URL**: 디자인은 `/receipts/R-20261014-01`, 백엔드는 participantId 기준 → `/participants/[id]/receipt` 사용
 - **카톡 공유 (S-02)**: 카카오 JS SDK 키 필요 → 지금은 OS 공유 시트, 미지원 시 링크 복사
 
 ## 로컬 확인 방법
