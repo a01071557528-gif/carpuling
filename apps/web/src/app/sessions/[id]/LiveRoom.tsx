@@ -19,7 +19,7 @@ import {
 } from "@carpuling/shared";
 import { loadAuth } from "@/lib/auth";
 import { MediaRoom } from "@/lib/media-room";
-import { endSession, getSession, startSession, type Session } from "@/lib/sessions";
+import { endSession, getSession, loadParticipantId, startSession, type Session } from "@/lib/sessions";
 import { getChatHistory } from "@/lib/chat";
 import { ask, connectSocket, exceptionText } from "@/lib/socket";
 
@@ -80,6 +80,8 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [myUserId, setMyUserId] = useState<number | null>(null);
+  /** 멘티의 탑승 번호 — 하차 후 설문(S-06)으로 이동할 때 사용 */
+  const [participantId, setParticipantId] = useState<number | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
 
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -106,6 +108,13 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
   const teardownRef = useRef<() => void>(() => {});
 
   const syncRemoteIds = useCallback(() => setRemoteIds([...remoteStreams.current.keys()]), []);
+
+  // 하차 → 멘티는 잠깐 안내 후 하차 설문(S-06)으로
+  useEffect(() => {
+    if (phase !== "ended" || role !== "MENTEE" || !participantId) return;
+    const t = setTimeout(() => router.replace(`/participants/${participantId}/survey`), 2500);
+    return () => clearTimeout(t);
+  }, [phase, role, participantId, router]);
 
   useEffect(() => {
     if (!Number.isInteger(sessionId) || sessionId < 1) {
@@ -200,6 +209,7 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
           .catch(() => {});
       }
       setRole(join.role);
+      setParticipantId(join.participantId ?? loadParticipantId(sessionId));
       if (!join.rtpCapabilities) throw new Error("화상 서버(mediasoup)가 준비되지 않았어요. 백엔드 로그를 확인해 주세요.");
 
       // 4) 화상 연결
@@ -363,20 +373,21 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
   }
 
   if (phase === "ended") {
+    const surveyPath = role === "MENTEE" && participantId ? `/participants/${participantId}/survey` : null;
     return (
       <CenterCard
         title="운행이 끝났어요"
         body={
           role === "MENTOR"
             ? "수고하셨어요! 멘티의 하차 설문이 끝나면 AI 영수증이 발급돼요."
-            : "탑승해 주셔서 고마워요. 하차 설문 화면(S-06)은 준비 중이에요."
+            : "탑승해 주셔서 고마워요. 잠시 후 하차 설문 화면으로 이동해요."
         }
       >
         <Link
-          href={role === "MENTOR" ? "/mentor/sessions/new" : "/"}
+          href={role === "MENTOR" ? "/mentor/report" : (surveyPath ?? "/home")}
           className="mt-6 inline-flex h-12 items-center rounded-xl bg-taxi px-6 font-bold text-ink transition hover:brightness-95"
         >
-          {role === "MENTOR" ? "새 운행 만들기" : "홈으로"}
+          {role === "MENTOR" ? "운행리포트 보기" : surveyPath ? "하차 설문하러 가기" : "홈으로"}
         </Link>
       </CenterCard>
     );

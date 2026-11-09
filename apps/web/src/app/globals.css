@@ -8,6 +8,8 @@
   --color-ink-muted: #8a8a8a;
   --color-line: #e3e3e3;
   --color-surface: #efefef;
+  --color-paper: #f6f2e8;
+  --color-gold: #b08a2e;
   --font-sans: var(--font-noto-sans-kr), system-ui, sans-serif;
 }
 
