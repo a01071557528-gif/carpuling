@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { SessionStatus, SessionType, UserRole } from "@carpuling/shared";
 import { loadAuth } from "@/lib/auth";
-import { createSession, getSession, startSession, type Session } from "@/lib/sessions";
+import { createSession, getSession, type Session } from "@/lib/sessions";
 
 const TYPE_OPTIONS = [
   { value: SessionType.ONE_ON_ONE, label: "1:1 멘토링", sub: "개인 택시 · 화상 + STT" },
@@ -233,25 +233,24 @@ function IssuedPanel({
 }) {
   const router = useRouter();
   const [notice, setNotice] = useState<string | null>(null);
-  const [starting, setStarting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const link = `${window.location.origin}${session.inviteLink}`;
-  const linkLabel = `${window.location.host}${session.inviteLink}`;
 
   function flash(message: string) {
     setNotice(message);
     setTimeout(() => setNotice(null), 2000);
   }
 
-  async function copyLink() {
+  async function copyText(text: string, done: string) {
     try {
-      await navigator.clipboard.writeText(link);
-      flash("링크를 복사했어요");
+      await navigator.clipboard.writeText(text);
+      flash(done);
     } catch {
-      flash("복사하지 못했어요. 링크를 직접 선택해 주세요");
+      flash("복사하지 못했어요. 직접 선택해서 복사해 주세요");
     }
   }
+  const copyLink = () => copyText(link, "링크를 복사했어요");
+  const copyCode = () => copyText(session.inviteCode, "호출 코드를 복사했어요");
 
   // TODO: 카카오 JS SDK 키 발급 후 Kakao.Share 로 교체. 지금은 OS 공유 시트(모바일 카카오톡 포함) → 미지원 시 복사
   async function share() {
@@ -266,18 +265,9 @@ function IssuedPanel({
     await copyLink();
   }
 
-  async function start() {
-    const token = accessToken();
-    if (!token) return router.replace("/login");
-    setError(null);
-    setStarting(true);
-    try {
-      await startSession(token, session.id);
-      router.push(`/sessions/${session.id}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "운행을 시작하지 못했습니다.");
-      setStarting(false);
-    }
+  /** 멘토가 먼저 세션방에 들어가 멘티를 기다림. 운행 시작은 세션방 안에서 */
+  function enterRoom() {
+    router.push(`/sessions/${session.id}`);
   }
 
   return (
@@ -288,12 +278,21 @@ function IssuedPanel({
       <p className="mt-4 font-mono text-5xl font-extrabold tracking-[0.18em] sm:text-6xl" aria-label="호출 코드">
         {displayCode(session.inviteCode)}
       </p>
-      <p className="mt-6 truncate rounded-xl bg-white/10 px-5 py-3.5 text-[15px] text-white/85 select-all">{linkLabel}</p>
-      <div className="mt-4 grid grid-cols-2 gap-3">
+      <p className="mt-6 truncate rounded-xl bg-white/10 px-5 py-3.5 font-mono text-[15px] tracking-widest text-white/85 select-all">
+        {session.inviteCode}
+      </p>
+      <div className="mt-4 grid grid-cols-3 gap-3">
+        <button
+          type="button"
+          onClick={copyCode}
+          className="h-[52px] rounded-xl bg-taxi text-base font-bold text-ink transition hover:brightness-95"
+        >
+          코드 복사
+        </button>
         <button
           type="button"
           onClick={copyLink}
-          className="h-[52px] rounded-xl bg-taxi text-base font-bold text-ink transition hover:brightness-95"
+          className="h-[52px] rounded-xl bg-surface text-base font-bold text-ink transition hover:bg-white"
         >
           링크 복사
         </button>
@@ -319,22 +318,15 @@ function IssuedPanel({
         </li>
       </ul>
 
-      {error && (
-        <p role="alert" className="mt-5 rounded-lg bg-red-500/15 px-4 py-2.5 text-sm text-red-300">
-          {error}
-        </p>
-      )}
-
-      {/* ⑤ 운행 시작 */}
+      {/* ⑤ 세션방 먼저 입장 → 멘티를 기다렸다가 방 안에서 운행 시작 */}
       <button
         type="button"
-        onClick={start}
-        disabled={starting || joinedCount === 0}
-        className="mt-8 h-[56px] w-full rounded-xl bg-taxi text-base font-bold text-ink transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
+        onClick={enterRoom}
+        className="mt-8 h-[56px] w-full rounded-xl bg-taxi text-base font-bold text-ink transition hover:brightness-95"
       >
-        {starting ? "세션방 여는 중…" : "운행 시작 (세션방 열기)"}
+        세션방 먼저 입장하기
       </button>
-      {joinedCount === 0 && <p className="mt-2 text-center text-sm text-white/50">멘티가 탑승하면 시작할 수 있어요</p>}
+      <p className="mt-2 text-center text-sm text-white/50">세션방에서 멘티를 기다렸다가 운행을 시작해요</p>
     </aside>
   );
 }

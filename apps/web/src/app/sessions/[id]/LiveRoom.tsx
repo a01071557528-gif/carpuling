@@ -399,6 +399,7 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
   const allowedSec = (meter?.allowedMinutes ?? session?.baseMinutes ?? 0) * 60;
   const overtime = meter ? meter.elapsedSec > allowedSec : false;
   const isGroup = session?.type === SessionType.GROUP;
+  const menteeCount = members.filter((m) => m.role === "MENTEE").length;
   const mentorUserId = session ? Number(session.mentorId) : null;
   const questions = chat.filter((m) => m.isQuestion);
   const tiles = [
@@ -483,12 +484,16 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
             <div className="rounded-2xl border border-taxi/40 bg-taxi/10 px-5 py-4 text-sm">
               {role === "MENTOR" ? (
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <span>운행을 시작하면 미터기와 AI 자막이 켜져요.</span>
+                  <span>
+                    {menteeCount === 0
+                      ? "멘티를 기다리는 중이에요. 멘티가 들어오면 운행을 시작할 수 있어요."
+                      : `멘티 ${menteeCount}명이 들어왔어요. 운행을 시작하면 미터기와 AI 자막이 켜져요.`}
+                  </span>
                   <button
                     type="button"
                     onClick={onStart}
-                    disabled={busy}
-                    className="h-10 rounded-lg bg-taxi px-5 font-bold text-ink transition hover:brightness-95 disabled:opacity-60"
+                    disabled={busy || menteeCount === 0}
+                    className="h-10 rounded-lg bg-taxi px-5 font-bold text-ink transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     운행 시작
                   </button>

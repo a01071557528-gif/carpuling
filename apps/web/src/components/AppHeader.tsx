@@ -1,14 +1,19 @@
 import Link from "next/link";
 
 const MENTOR_NAV = [
-  { key: "sessions", href: "/mentor", label: "배차 관리" },
+  { key: "home", href: "/home", label: "홈" },
+  { key: "sessions", href: "/mentor/sessions", label: "내 세션방" },
   { key: "report", href: "/mentor/report", label: "운행리포트" },
 ] as const;
 
 type MentorNavKey = (typeof MENTOR_NAV)[number]["key"];
 
-// TODO: 멘티 영수증 목록 화면(GET /receipts/mine)이 생기면 href 교체
-const MENTEE_NAV = [{ key: "receipts", href: "/home", label: "내 영수증" }] as const;
+const MENTEE_NAV = [
+  { key: "home", href: "/home", label: "홈" },
+  { key: "rides", href: "/me/rides", label: "내 운행" },
+  { key: "receipts", href: "/me/receipts", label: "영수증" },
+  { key: "checklist", href: "/me/checklist", label: "이행 체크" },
+] as const;
 
 type MenteeNavKey = (typeof MENTEE_NAV)[number]["key"];
 
