@@ -7,6 +7,9 @@ import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from whisperlivekit import AudioProcessor
 
+from ai.analysis.graph import Analyzer
+from ai.analysis.judge import FakeJudge, JevJudge
+from ai.analysis.summarizer import FakeSummarizer, MidmSummarizer
 from ai.config import settings
 from ai.routers import analyze, stt_streams
 from ai.stt.engine import create_engine
@@ -15,6 +18,18 @@ from ai.stt.streams import StreamManager, SttStream
 from ai.stt.transcript_client import TranscriptClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+
+def create_analyzer(jev_http: httpx.AsyncClient) -> Analyzer:
+    if settings.analysis_fake:
+        print("분석: 가짜 모드 (ANALYSIS_FAKE=true)")
+        return Analyzer(FakeSummarizer(), FakeJudge(default=0.5))
+    if not settings.jev_api_key:
+        raise RuntimeError("JEV_API_KEY 가 없습니다. .env 에 넣거나 ANALYSIS_FAKE=true 로 켜세요.")
+    print(f"요약 모델({settings.summary_model}) 로딩 중...")
+    summarizer = MidmSummarizer(settings.summary_model, settings.summary_device)
+    print("요약 모델 로딩 완료")
+    return Analyzer(summarizer, JevJudge(jev_http, settings.jev_api_key, settings.jev_model))
 
 
 @asynccontextmanager
@@ -33,9 +48,12 @@ async def lifespan(app: FastAPI):
         PortPool(settings.stt_port_base, settings.stt_port_count),
         listen_ip=settings.stt_listen_ip,
     )
+    jev_http = httpx.AsyncClient(timeout=30)
+    app.state.analyzer = create_analyzer(jev_http)
     yield
     await app.state.streams.close_all()
     await transcripts.stop()
+    await jev_http.aclose()
     print("AI 서버 종료")
 
 
