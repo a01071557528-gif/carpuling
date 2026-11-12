@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { AuthUser, CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -21,10 +21,14 @@ export class SessionController {
     return this.sessions.create(user.userId, dto);
   }
 
-  /** 운행 이력 (멘토) / 탑승 이력 (멘티) */
+  /**
+   * 운행 이력 (멘토) / 탑승 이력 (멘티)
+   * 멘토 계정이 멘토 모드를 끄고 손님으로 탄 이력은 ?as=rider
+   */
   @Get('mine')
-  mine(@CurrentUser() user: AuthUser) {
-    return this.sessions.listMine(user);
+  @ApiQuery({ name: 'as', required: false, enum: ['driver', 'rider'] })
+  mine(@CurrentUser() user: AuthUser, @Query('as') as?: 'driver' | 'rider') {
+    return this.sessions.listMine(user, as);
   }
 
   /** S-03 초대링크 진입 시 택시 정보 조회 */
@@ -38,9 +42,9 @@ export class SessionController {
     return this.sessions.getDetail(id, user.userId);
   }
 
-  /** S-03 탑승하기 (FR-02 ~ 04) */
+  /** S-03 탑승하기 (FR-02 ~ 04) — 멘토 계정도 멘토 모드를 끄면 다른 멘토의 세션에 손님으로 탑승 가능 */
   @Post(':id/participants')
-  @Roles('MENTEE')
+  @Roles('MENTEE', 'MENTOR')
   join(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser, @Body() dto: JoinSessionDto) {
     return this.sessions.join(id, user.userId, dto);
   }

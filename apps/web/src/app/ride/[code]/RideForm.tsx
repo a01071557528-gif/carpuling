@@ -84,6 +84,8 @@ export default function RideForm({ code }: { code: string }) {
   }
 
   const full = session !== null && session.currentParticipants >= session.maxParticipants;
+  // 멘토가 자기 세션 링크로 들어온 경우 (백엔드도 403 으로 막음)
+  const ownSession = session !== null && Number(session.mentor.userId) === Number(loadAuth()?.user.userId);
   const length = destination.trim().length;
 
   return (
@@ -154,10 +156,10 @@ export default function RideForm({ code }: { code: string }) {
         {/* ④ 탑승하기 */}
         <button
           type="submit"
-          disabled={!session || submitting || full}
+          disabled={!session || submitting || full || ownSession}
           className="mt-6 h-[56px] w-full rounded-xl bg-ink text-base font-bold text-taxi transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {full ? "정원이 가득 찼어요" : submitting ? "탑승 중…" : "탑승하기 · 세션 입장"}
+          {ownSession ? "내가 연 세션에는 탑승할 수 없어요" : full ? "정원이 가득 찼어요" : submitting ? "탑승 중…" : "탑승하기 · 세션 입장"}
         </button>
       </form>
     </div>

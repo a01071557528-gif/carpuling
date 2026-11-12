@@ -11,7 +11,8 @@ import { SurveyService } from './survey.service';
 @ApiTags('receipts')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('MENTEE')
+// 손님으로 탑승한 멘토 계정도 설문 · 영수증 · 이행 체크를 씀. 본인 탑승인지는 서비스에서 검사
+@Roles('MENTEE', 'MENTOR')
 @Controller()
 export class ReceiptController {
   constructor(
