@@ -94,10 +94,17 @@ export class SessionService {
     };
   }
 
-  /** 1-6 승차: 정원 · 중복 탑승 · 밀린 이행 체크 검사 → participants INSERT(목적지 · 준비도) */
+  /**
+   * 1-6 승차: 정원 · 중복 탑승 · 밀린 이행 체크 검사 → participants INSERT(목적지 · 준비도)
+   * menteeId = 이번 탑승의 손님. 멘티 계정이거나, 멘토 모드를 끈 멘토 계정
+   */
   async join(sessionId: number, menteeId: number, dto: JoinSessionDto) {
     const session = await this.getOrThrow(sessionId);
     if (session.status === SessionStatus.ENDED) throw new BadRequestException('이미 종료된 운행입니다.');
+    // 멘토가 손님으로 탈 때: 자기가 연 세션에는 탈 수 없음
+    if (Number(session.mentorId) === Number(menteeId)) {
+      throw new ForbiddenException('본인이 연 세션에는 탑승할 수 없습니다.');
+    }
 
     if (await this.participants.exists({ where: { sessionId, menteeId } })) {
       throw new ConflictException('이미 탑승한 세션입니다.');
@@ -171,9 +178,12 @@ export class SessionService {
     return session;
   }
 
-  /** 멘토: 운행 이력 / 멘티: 탑승 이력 */
-  async listMine(user: AuthUser) {
-    if (user.role === UserRole.MENTOR) {
+  /**
+   * 멘토: 운행 이력 / 멘티: 탑승 이력
+   * @param as 'rider' 면 역할과 상관없이 손님으로 탄 이력 (멘토 모드를 끈 멘토 계정용)
+   */
+  async listMine(user: AuthUser, as?: 'driver' | 'rider') {
+    if (user.role === UserRole.MENTOR && as !== 'rider') {
       return this.sessions.find({ where: { mentorId: user.userId }, order: { createdAt: 'DESC' } });
     }
     return this.participants.find({
