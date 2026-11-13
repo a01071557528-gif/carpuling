@@ -2,6 +2,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ai.analysis.graph import Analyzer
+from ai.analysis.judge import FakeJudge, JudgeError
+from ai.analysis.summarizer import FakeSummarizer
 from ai.config import settings
 from ai.routers import analyze, stt_streams
 from ai.stt.rtp import PortsExhausted
@@ -46,6 +49,7 @@ def client(monkeypatch, fake_streams):
     app.include_router(stt_streams.router)
     app.include_router(analyze.router)
     app.dependency_overrides[stt_streams.get_streams] = lambda: fake_streams
+    app.dependency_overrides[analyze.get_analyzer] = lambda: Analyzer(FakeSummarizer(), FakeJudge(default=0.9))
     return TestClient(app)
 
 
@@ -80,7 +84,7 @@ def test_close_unknown_stream_is_404(client):
     assert client.delete("/v1/stt/streams/unknown", headers=KEY).status_code == 404
 
 
-def test_analyze_returns_contract_shape(client):
+def test_analyze_too_short_session_scores_zero(client):
     body = {
         "sessionId": 12, "participantId": 40, "menteeId": 3,
         "destination": "백엔드 신입 포트폴리오 방향", "readinessLevel": 2,
@@ -90,11 +94,40 @@ def test_analyze_returns_contract_shape(client):
     }
     res = client.post("/v1/analyze/participant", json=body, headers=KEY)
     assert res.status_code == 200
+    assert res.json()["specificityScore"] == 0  # 멘티 턴이 3개 미만 → 채점 불가
+
+
+ANALYZE_BODY = {
+    "sessionId": 12, "participantId": 40, "menteeId": 3,
+    "destination": "백엔드 신입 포트폴리오 방향", "readinessLevel": 2,
+    "transcript": [
+        {"speakerId": 3, "role": "MENTEE", "text": "컴공 4학년이고 Spring으로 게시판을 만들었어요", "startMs": 0, "endMs": 3000},
+        {"speakerId": 9, "role": "MENTOR", "text": "좋아요 어떤 부분이 막혔어요", "startMs": 3000, "endMs": 5000},
+        {"speakerId": 3, "role": "MENTEE", "text": "JWT 토큰 만료 처리가 어려웠어요", "startMs": 5000, "endMs": 8000},
+        {"speakerId": 9, "role": "MENTOR", "text": "리프레시 토큰을 써 보세요", "startMs": 8000, "endMs": 10000},
+        {"speakerId": 3, "role": "MENTEE", "text": "리프레시 토큰은 DB에 둘까요 Redis에 둘까요?", "startMs": 10000, "endMs": 13000},
+    ],
+}
+
+
+def test_analyze_full_flow_with_fakes(client):
+    res = client.post("/v1/analyze/participant", json=ANALYZE_BODY, headers=KEY)
+    assert res.status_code == 200
     data = res.json()
     assert set(data) == {"summary", "keyPoints", "checklist", "specificityScore"}
     assert 3 <= len(data["keyPoints"]) <= 5
     assert 3 <= len(data["checklist"]) <= 5
-    assert 0 <= data["specificityScore"] <= 100
+    assert data["specificityScore"] == 100  # 모든 체크 0.9 → 전부 참
+
+
+class FailingJudge(FakeJudge):
+    async def judge(self, state, checks, rules):
+        raise JudgeError("down")
+
+
+def test_analyze_returns_503_when_judge_fails(client):
+    client.app.dependency_overrides[analyze.get_analyzer] = lambda: Analyzer(FakeSummarizer(), FailingJudge())
+    assert client.post("/v1/analyze/participant", json=ANALYZE_BODY, headers=KEY).status_code == 503
 
 
 def test_analyze_requires_key(client):

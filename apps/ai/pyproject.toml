@@ -5,15 +5,18 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "accelerate>=1.15.0",
     "av<19",
     "ctranslate2>=4.7.0",
     "fastapi>=0.142.2",
     "faster-whisper>=1.2.1",
     "httpx>=0.28.1",
     "jiwer>=4.0.0",
+    "langgraph>=1.2.20",
     "pydantic-settings>=2.15.0",
     "torch>=2.11.0",
     "torchaudio>=2.11.0",
+    "transformers>=5.22.2",
     "uvicorn[standard]>=0.54.0",
     "websockets>=17.1",
     "whisperlivekit>=0.2.26",
