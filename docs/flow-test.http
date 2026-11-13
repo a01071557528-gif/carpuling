@@ -12,12 +12,19 @@ Content-Type: application/json
 { "email": "mentor@test.com", "password": "password123", "name": "김멘토", "role": "MENTOR",
   "mentorProfile": { "company": "카풀링", "jobTitle": "백엔드 개발자", "careerYears": 5 } }
 
-### 2. 멘티 회원가입 (손님)
+### 2-1. 멘티 회원가입 1 (손님)
 # @name mentee
 POST {{api}}/auth/signup
 Content-Type: application/json
 
-{ "email": "mentee@test.com", "password": "password123", "name": "이멘티", "role": "MENTEE" }
+{ "email": "mentee@test.com", "password": "password123", "name": "이멘티1", "role": "MENTEE" }
+
+### 2-2. 멘티 회원가입 2 (손님)
+# @name mentee
+POST {{api}}/auth/signup
+Content-Type: application/json
+
+{ "email": "mentee1@test.com", "password": "password123", "name": "이멘티2", "role": "MENTEE" }
 
 ### 3. 배차 요청 — 세션 생성 (S-02)
 # @name session
@@ -43,7 +50,7 @@ Content-Type: application/json
 PATCH {{api}}/sessions/{{session.response.body.$.id}}/start
 Authorization: Bearer {{mentor.response.body.$.accessToken}}
 
-### 7. (AI STT Worker 흉내) 대화록 청크 전송 — 멘티 발화
+### 7. (AI STT Worker 흉내) 인식한 문장 전송 — 멘티 발화 (실제로는 하차 후에 옴)
 POST {{api}}/internal/transcripts
 x-internal-key: {{internalKey}}
 Content-Type: application/json
@@ -51,7 +58,7 @@ Content-Type: application/json
 { "sessionId": {{session.response.body.$.id}}, "speakerId": {{mentee.response.body.$.user.userId}},
   "text": "NestJS로 블로그 API를 만들어 봤는데, 포트폴리오에 어떤 기능을 더 넣어야 할지 모르겠어요.", "startMs": 1000, "endMs": 4000 }
 
-### 8. (AI STT Worker 흉내) 대화록 청크 전송 — 멘토 발화
+### 8. (AI STT Worker 흉내) 인식한 문장 전송 — 멘토 발화
 POST {{api}}/internal/transcripts
 x-internal-key: {{internalKey}}
 Content-Type: application/json
@@ -63,7 +70,15 @@ Content-Type: application/json
 PATCH {{api}}/sessions/{{session.response.body.$.id}}/end
 Authorization: Bearer {{mentor.response.body.$.accessToken}}
 
-### 10. 영수증 상태 확인 — 10초쯤 지나면 PENDING → LOCKED (S-06 잠긴 미리보기)
+### 9-1. (AI 흉내) 녹음 인식 완료 알림 → 요약 작업 바로 시작
+### AI_MOCK=false 인데 AI 서버 없이 테스트할 때만 보내세요. (AI_MOCK=true 면 하차 10초 뒤 자동 시작)
+POST {{api}}/internal/transcripts/complete
+x-internal-key: {{internalKey}}
+Content-Type: application/json
+
+{ "sessionId": {{session.response.body.$.id}} }
+
+### 10. 영수증 상태 확인 — 요약이 끝나면 PENDING → LOCKED (S-06 잠긴 미리보기)
 GET {{api}}/participants/{{ride.response.body.$.id}}/receipt
 Authorization: Bearer {{mentee.response.body.$.accessToken}}
 

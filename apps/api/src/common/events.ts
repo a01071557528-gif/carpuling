@@ -5,10 +5,11 @@
  * "무슨 일이 일어났다"만 발행하고 관심 있는 모듈이 각자 구독합니다.
  *
  *   session.ended ──┬─> MeterService.settle()          (요금 확정)
- *                   ├─> ReceiptService (요약 작업 등록)  (FR-09, 10)
+ *                   ├─> ReceiptService (요약 작업 예약 — 인식 완료가 안 올 때 대비)  (FR-09, 10)
  *                   ├─> ReminderScheduler (설문 리마인드)
  *                   ├─> EngagementService.flush()
  *                   └─> RoomGateway (세션방 정리)
+ *   transcripts.completed ──> ReceiptService (요약 작업 바로 시작)  ← AI 가 하차 후 녹음 인식을 끝냈을 때
  *   receipt.created ──> ReminderScheduler (D+14 알림)   (FR-13)
  *   specificity.scored > QualityService.applyGrowth()   (성장 판단)
  *   survey.submitted ─┬> ReceiptService.unlock()        (FR-11)
@@ -22,6 +23,7 @@ export const DomainEvent = {
   //다른 파일에서 @OnEvent(DomainEvent.SessionStarted) 형태로 쓰인다.
   SessionStarted: 'session.started',
   SessionEnded: 'session.ended',
+  TranscriptsCompleted: 'transcripts.completed',
   ReceiptCreated: 'receipt.created',
   SpecificityScored: 'specificity.scored',
   SurveySubmitted: 'survey.submitted',
@@ -43,6 +45,11 @@ export interface SessionEndedEvent {
   mentorId: number;
   participantIds: number[];
   endedAt: Date;
+}
+
+//하차 후 녹음 인식 완료 (AI → POST /internal/transcripts/complete)
+export interface TranscriptsCompletedEvent {
+  sessionId: number;
 }
 
 //영수증 생성
@@ -73,4 +80,4 @@ export interface ChecklistSubmittedEvent {
 /** D+21 이행 체크 기한 만료 (미제출이면 평균으로 최종 확정) */
 export interface ChecklistExpiredEvent {
   receiptId: number;
-}
+}

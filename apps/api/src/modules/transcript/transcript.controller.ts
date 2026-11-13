@@ -4,7 +4,7 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { InternalApiKeyGuard } from '../../common/guards/internal-api-key.guard';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { SessionService } from '../session/session.service';
-import { AppendTranscriptDto } from './dto/transcript.dto';
+import { AppendTranscriptDto, CompleteTranscriptDto } from './dto/transcript.dto';
 import { TranscriptService } from './transcript.service';
 
 /** AI 서비스 전용 내부 API — x-internal-key 헤더로 인증 */
@@ -15,10 +15,16 @@ import { TranscriptService } from './transcript.service';
 export class InternalTranscriptController {
   constructor(private readonly transcripts: TranscriptService) {}
 
-  /** STT Worker → TranscriptClient → 여기 (설계서 1-5) */
+  /** STT Worker → TranscriptClient → 여기 (설계서 1-5) — 하차 후 인식한 문장 하나 */
   @Post()
   append(@Body() dto: AppendTranscriptDto) {
     return this.transcripts.append(dto);
+  }
+
+  /** 세션의 모든 녹음 인식 완료 → 영수증 분석 시작 신호 */
+  @Post('complete')
+  complete(@Body() dto: CompleteTranscriptDto) {
+    return this.transcripts.complete(dto.sessionId);
   }
 }
 
