@@ -23,23 +23,35 @@
 | S→C | `meter:warn` | **멘토만** | 허용 시간 3분 전 |
 | S→C | `meter:extended` | 세션 전체 | 연장 반영 |
 | S→C | `engagement:update` | **멘토만** | 멘티 몰입도 + 평균 |
-| S→C | `stt:segment` | 세션 전체 | 실시간 자막 |
 | S→C | `chat:message` / `chat:question` | 세션 전체 | 채팅 / 질문 |
 | S→C | `notification:new` | 해당 사용자 | 알림 (접속 중일 때) |
 
-## 2. AI 서비스 → 백엔드: 대화록 전송 (실시간)
+## 2. AI 서비스 → 백엔드: 대화록 전송 (하차 후 녹음 일괄 인식)
+
+실시간 자막은 없습니다. 통화 중에는 AI 가 목소리마다 녹음만 하고, 스트림이 닫히면(하차 · 마이크 끔) 파일 전체를 인식해 보냅니다.
 
 ```
+① 문장 하나 (인식한 문장 수만큼)
 POST /internal/transcripts
 x-internal-key: <INTERNAL_API_KEY>
 Content-Type: application/json
 
 { "sessionId": 12, "speakerId": 3, "text": "발화 내용", "startMs": 1000, "endMs": 4000 }
 → 201 { "transcriptId": 77 }
+
+② 세션 인식 완료 (그 세션의 문장들이 모두 도착한 뒤)
+POST /internal/transcripts/complete
+x-internal-key: <INTERNAL_API_KEY>
+Content-Type: application/json
+
+{ "sessionId": 12 }
+→ 201 { "sessionId": 12, "accepted": true }
 ```
-- `speakerId` = users.user_id. 어떤 오디오 포트(트랙)가 누구인지는 백엔드가 PlainTransport 를 만들 때 AI 쪽에 알려줌 (아래 4번, 미정)
-- `startMs`/`endMs` = 세션 시작 기준 ms
-- 실패 시 AI 쪽 재전송 큐에서 재시도 (설계서 1-5 TranscriptClient)
+- `speakerId` = users.user_id. 포트 하나 = 목소리 하나 (백엔드가 `POST /v1/stt/streams` 로 포트를 열 때 알려줌)
+- `startMs`/`endMs` = 운행 시작 기준 ms
+- 실패 시 AI 쪽 재전송 큐에서 재시도, 4xx 는 버림 (설계서 1-5 TranscriptClient)
+- ② 를 받으면 백엔드가 바로 3번 분석을 시작. 운행 중(ENDED 전)에 온 ② 는 무시
+- ② 가 끝내 안 오면(아무도 마이크를 안 켬 등) 하차 10분 뒤 예비로 분석 시작. `AI_MOCK=true` 면 하차 10초 뒤
 
 ## 3. 백엔드 → AI 서비스: 세션 종료 후 분석
 

@@ -1,27 +1,33 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { ServerEvents, SessionStatus, SttSegmentPayload } from '@carpuling/shared';
+import { SessionStatus } from '@carpuling/shared';
 import { CryptoService } from '../../common/crypto/crypto.service';
-import { RealtimeService } from '../../common/realtime/realtime.service';
+import { DomainEvent, TranscriptsCompletedEvent } from '../../common/events';
 import { TranscriptLine } from '../../infra/ai-client/ai-client.types';
 import { SessionService } from '../session/session.service';
 import { AppendTranscriptDto } from './dto/transcript.dto';
 import { Transcript } from './entities/transcript.entity';
 
-/** STT 결과 수신 · 암호화 저장 (FR-06, NFR-02) */
+/**
+ * STT 결과 수신 · 암호화 저장 (FR-06, NFR-02)
+ *
+ * 실시간 자막은 없앴습니다. AI 가 통화를 녹음해 두었다가 하차 후 파일 전체를 인식하고,
+ * 문장들을 보낸 뒤 마지막에 "인식 완료"(complete)를 보냅니다.
+ */
 @Injectable()
 export class TranscriptService {
   constructor(
     @InjectRepository(Transcript) private readonly transcripts: Repository<Transcript>,
     private readonly crypto: CryptoService,
-    private readonly realtime: RealtimeService,
     private readonly sessions: SessionService,
+    private readonly events: EventEmitter2,
   ) {}
 
   async append(dto: AppendTranscriptDto) {
     const session = await this.sessions.getOrThrow(dto.sessionId);
-    // 종료 직후 늦게 도착한 청크는 받아줌 (요약 작업보다 먼저 들어오면 반영됨)
+    // 하차 후 인식이라 대부분 ENDED 상태에서 도착함 → 운행 시작 전만 거절
     if (session.status === SessionStatus.WAITING) {
       throw new BadRequestException('운행이 시작되지 않은 세션입니다.');
     }
@@ -35,16 +41,14 @@ export class TranscriptService {
       }),
     );
 
-    // 실시간 자막 (S-04 ④) — 화면에는 평문, DB 에는 암호문
-    const payload: SttSegmentPayload = {
-      sessionId: dto.sessionId,
-      speakerId: dto.speakerId,
-      text: dto.text,
-      startMs: dto.startMs,
-      endMs: dto.endMs,
-    };
-    this.realtime.toSession(dto.sessionId, ServerEvents.STT_SEGMENT, payload);
     return { transcriptId: saved.id };
+  }
+
+  /** AI: 이 세션의 녹음 인식이 모두 끝남 → ReceiptService 가 요약 작업을 바로 시작 */
+  async complete(sessionId: number) {
+    await this.sessions.getOrThrow(sessionId); // 없는 세션이면 404 (AI 는 4xx 를 버림)
+    this.events.emit(DomainEvent.TranscriptsCompleted, { sessionId } satisfies TranscriptsCompletedEvent);
+    return { sessionId, accepted: true };
   }
 
   /** 복호화된 대화록 (AI 요약 작업 · 영수증 "전체 대화록 보기") */

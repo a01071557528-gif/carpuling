@@ -20,5 +20,12 @@ class Settings(BaseSettings):
     stt_port_base: int = 5004
     stt_port_count: int = 50
 
+    # 하차 후 분석 (요약 · 체크리스트 · 발화 구체도)
+    analysis_fake: bool = False  # True 면 Jev · Mi:dm 없이 가짜 결과 (GPU · API 키 없이 개발할 때)
+    summary_model: str = "K-intelligence/Midm-2.0-Mini-Instruct"
+    summary_device: str = "cuda"
+    jev_api_key: str = ""
+    jev_model: str = "jev-1.14.0"  # 버전 고정: 바꾸면 이전 세션과 구체도 성장 비교가 안 됨
+
 
 settings = Settings()

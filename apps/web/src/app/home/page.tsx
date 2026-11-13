@@ -20,14 +20,14 @@ const MOCK_MY_SESSION_COUNT = 2;
 const NAV: Record<UserRole, { label: string; href: string }[]> = {
   [UserRole.MENTOR]: [
     { label: "홈", href: "/home" },
-    { label: "내 세션방", href: "#" },
-    { label: "운행리포트", href: "#" },
+    { label: "내 세션방", href: "/mentor/sessions" },
+    { label: "운행리포트", href: "/mentor/report" },
   ],
   [UserRole.MENTEE]: [
     { label: "홈", href: "/home" },
-    { label: "내 운행", href: "#" },
-    { label: "영수증", href: "#" },
-    { label: "이행 체크", href: "#" },
+    { label: "내 운행", href: "/me/rides" },
+    { label: "영수증", href: "/me/receipts" },
+    { label: "이행 체크", href: "/me/checklist" },
   ],
 };
 
@@ -236,7 +236,7 @@ function MentorHero({ name }: { name: string }) {
           세션방 만들기
         </Link>
         <Link
-          href="#"
+          href="/mentor/sessions"
           className="flex h-14 items-center gap-2 rounded-xl border border-[#4A4A4A] px-[22px] text-[15px] font-medium transition hover:bg-white/5"
         >
           내 세션방
@@ -255,8 +255,11 @@ function MenteeHero({ name }: { name: string }) {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const trimmed = code.trim();
-    if (trimmed) router.push(`/ride/${encodeURIComponent(trimmed)}`);
+    // 링크(localhost:3001/ride/ABC123)를 통째로 붙여 넣어도, "ABC-123" 처럼 하이픈을 넣어도 코드만 뽑아냄
+    const raw = code.trim();
+    const fromLink = raw.match(/ride\/([A-Za-z0-9-]+)/i)?.[1];
+    const normalized = (fromLink ?? raw).replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    if (normalized) router.push(`/ride/${encodeURIComponent(normalized)}`);
   }
 
   return (
@@ -277,7 +280,12 @@ function MenteeHero({ name }: { name: string }) {
             type="text"
             autoComplete="off"
             value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
+            onChange={(e) => {
+              // 링크(…/ride/ABC123)를 붙여 넣으면 입력칸에는 코드만 남김
+              const v = e.target.value;
+              const fromLink = v.match(/ride\/([A-Za-z0-9-]+)/i)?.[1];
+              setCode((fromLink ?? v).toUpperCase());
+            }}
             placeholder="예: K7F-29Q"
             className="h-[52px] rounded-xl border border-[#3A3A3A] bg-[#222222] px-4 text-base tracking-[2px] text-white outline-none transition placeholder:text-[#8A8A8A] focus:border-taxi"
           />
