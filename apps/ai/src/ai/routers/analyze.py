@@ -1,4 +1,4 @@
-"""POST /v1/analyze/participant — 하차 10초 뒤 백엔드가 멘티 한 명마다 부른다.
+"""POST /v1/analyze/participant — 인식 완료 알림을 받은 백엔드가 멘티 한 명마다 부른다.
 
 요약 · 핵심 포인트 · 체크리스트(로컬 Mi:dm) + 발화 구체도(Jev 체크 판정)를 돌려준다.
 실패하면 503 → 백엔드(BullMQ)가 잠시 뒤 다시 부른다.
