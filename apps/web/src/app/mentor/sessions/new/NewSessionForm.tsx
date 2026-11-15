@@ -7,7 +7,7 @@ import { loadAuth } from "@/lib/auth";
 import { createSession, getSession, type Session } from "@/lib/sessions";
 
 const TYPE_OPTIONS = [
-  { value: SessionType.ONE_ON_ONE, label: "1:1 멘토링", sub: "개인 택시 · 화상 + STT" },
+  { value: SessionType.ONE_ON_ONE, label: "1:1 멘토링", sub: "개인 택시 · 화상 + AI 영수증" },
   { value: SessionType.GROUP, label: "1:N 라이브", sub: "합승 택시 · 화상 + 채팅" },
 ] as const;
 

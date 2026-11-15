@@ -15,7 +15,6 @@ import {
   type RoomJoinAck,
   type RoomParticipantsPayload,
   type ChatMessagePayload,
-  type SttSegmentPayload,
 } from "@carpuling/shared";
 import { loadAuth } from "@/lib/auth";
 import { MediaRoom } from "@/lib/media-room";
@@ -27,15 +26,8 @@ type Role = "MENTOR" | "MENTEE";
 type Phase = "connecting" | "ready" | "ended" | "error";
 type Member = RoomParticipantsPayload["members"][number];
 
-interface Caption {
-  key: string;
-  speakerId: number;
-  text: string;
-}
-
-const MAX_CAPTIONS = 30;
 const MAX_CHAT = 300;
-type PanelTab = "captions" | "chat" | "questions";
+type PanelTab = "chat" | "questions";
 
 /** 인원 수에 맞춰 영상 칸 수 조절 (회의형: 모두가 모두를 봄) */
 function gridColsClass(count: number) {
@@ -93,9 +85,8 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
   const producerOwner = useRef(new Map<string, { userId: number; track: MediaStreamTrack }>());
   const [remoteIds, setRemoteIds] = useState<number[]>([]);
 
-  const [captions, setCaptions] = useState<Caption[]>([]);
   const [chat, setChat] = useState<ChatMessagePayload[]>([]);
-  const [tab, setTab] = useState<PanelTab>("captions");
+  const [tab, setTab] = useState<PanelTab>("chat");
   const [chatInput, setChatInput] = useState("");
   const [sendingChat, setSendingChat] = useState(false);
   const [meter, setMeter] = useState<MeterTickPayload | null>(null);
@@ -182,13 +173,6 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
         setPhase("ended");
       });
       sock.on(ServerEvents.CHAT_MESSAGE, (p: ChatMessagePayload) => setChat((prev) => mergeChat(prev, [p])));
-      sock.on(ServerEvents.STT_SEGMENT, (p: SttSegmentPayload) =>
-        setCaptions((prev) =>
-          [...prev, { key: `${p.speakerId}-${p.startMs}-${prev.length}`, speakerId: p.speakerId, text: p.text }].slice(
-            -MAX_CAPTIONS,
-          ),
-        ),
-      );
       sock.on(ServerEvents.METER_TICK, (p: MeterTickPayload) => setMeter(p));
       sock.on(ServerEvents.METER_WARN, (p: MeterWarnPayload) => setWarn(p));
       sock.on(ServerEvents.METER_EXTENDED, (p: MeterExtendedPayload) => {
@@ -487,7 +471,7 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
                   <span>
                     {menteeCount === 0
                       ? "멘티를 기다리는 중이에요. 멘티가 들어오면 운행을 시작할 수 있어요."
-                      : `멘티 ${menteeCount}명이 들어왔어요. 운행을 시작하면 미터기와 AI 자막이 켜져요.`}
+                      : `멘티 ${menteeCount}명이 들어왔어요. 운행을 시작하면 미터기와 대화 녹음이 시작돼요.`}
                   </span>
                   <button
                     type="button"
@@ -499,7 +483,7 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
                   </button>
                 </div>
               ) : (
-                <span>멘토가 운행을 시작하면 미터기와 AI 자막이 켜져요. 그 전에도 화상 대화는 할 수 있어요.</span>
+                <span>멘토가 운행을 시작하면 미터기와 대화 녹음이 시작돼요. 그 전에도 화상 대화는 할 수 있어요.</span>
               )}
             </div>
           )}
@@ -524,13 +508,12 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
           </div>
         </section>
 
-        {/* 실시간 자막 · (1:N) 채팅 · 질문 · 참여자 */}
+        {/* 녹음 안내 · (1:N) 채팅 · 질문 · 참여자 */}
         <aside className="flex min-h-[320px] flex-col rounded-2xl bg-white/5 p-4 lg:max-h-[calc(100vh-170px)]">
           {isGroup ? (
-            <div role="tablist" aria-label="패널" className="grid grid-cols-3 gap-1 rounded-xl bg-black/30 p-1 text-sm">
+            <div role="tablist" aria-label="패널" className="grid grid-cols-2 gap-1 rounded-xl bg-black/30 p-1 text-sm">
               {(
                 [
-                  ["captions", "자막"],
                   ["chat", "채팅"],
                   ["questions", `질문 ${questions.length}`],
                 ] as [PanelTab, string][]
@@ -548,16 +531,13 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
               ))}
             </div>
           ) : (
-            <h2 className="text-sm font-bold text-taxi">실시간 자막</h2>
+            <RecordingNotice live={live} />
           )}
 
-          {(!isGroup || tab === "captions") && (
-            <>
-              <p className="mt-2 text-xs text-white/50">운행 중 대화는 AI가 받아 적어 영수증을 만들 때 써요.</p>
-              <CaptionList captions={captions} nameOf={nameOf} live={live} />
-            </>
+          {isGroup && (
+            <p className="mt-2 text-xs text-white/50">대화는 녹음되고, 하차 후 AI가 정리해 영수증으로 드려요.</p>
           )}
-          {isGroup && tab !== "captions" && (
+          {isGroup && (
             <ChatList
               messages={tab === "questions" ? questions : chat}
               myUserId={myUserId}
@@ -566,7 +546,7 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
               empty={tab === "questions" ? "아직 질문이 없어요. Q. 로 시작하면 질문으로 모여요." : "첫 메시지를 보내 보세요."}
             />
           )}
-          {isGroup && tab !== "captions" && (
+          {isGroup && (
             <form onSubmit={onSendChat} className="mt-3 flex gap-2">
               <label htmlFor="chat-input" className="sr-only">
                 메시지
@@ -745,25 +725,26 @@ function ChatList({
   );
 }
 
-function CaptionList({ captions, nameOf, live }: { captions: Caption[]; nameOf: (id: number) => string; live: boolean }) {
-  const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [captions.length]);
-
+/** 1:1 — 실시간 자막 대신 녹음 상태 안내 (하차 후 일괄 인식 → 영수증) */
+function RecordingNotice({ live }: { live: boolean }) {
   return (
-    <div className="mt-3 min-h-[120px] flex-1 overflow-y-auto rounded-xl bg-black/30 p-3 text-sm leading-relaxed" aria-live="polite">
-      {captions.length === 0 ? (
-        <p className="text-white/40">{live ? "말하면 몇 초 뒤 여기에 자막이 나와요." : "운행이 시작되면 자막이 나와요."}</p>
-      ) : (
-        captions.map((c) => (
-          <p key={c.key} className="mb-2">
-            <span className="mr-2 font-bold text-taxi">{nameOf(c.speakerId)}</span>
-            {c.text}
-          </p>
-        ))
-      )}
-      <div ref={endRef} />
+    <div className="flex flex-1 flex-col">
+      <h2 className="text-sm font-bold text-taxi">대화 기록</h2>
+      <div className="mt-3 flex min-h-[120px] flex-1 flex-col justify-center gap-3 rounded-xl bg-black/30 p-4 text-sm leading-relaxed">
+        <p className="flex items-center gap-2 font-bold" role="status">
+          {live ? (
+            <>
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" aria-hidden />
+              녹음 중
+            </>
+          ) : (
+            <span className="text-white/60">운행이 시작되면 녹음을 시작해요</span>
+          )}
+        </p>
+        <p className="text-white/60">
+          통화 중에는 자막이 나오지 않아요. 하차 후 AI가 대화를 정리해 영수증으로 드려요.
+        </p>
+      </div>
     </div>
   );
 }

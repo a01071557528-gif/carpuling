@@ -27,7 +27,6 @@ export const ServerEvents = {
   SESSION_STARTED: 'session:started',
   SESSION_ENDED: 'session:ended',
   MEDIA_NEW_PRODUCER: 'media:newProducer',
-  STT_SEGMENT: 'stt:segment',
   CHAT_MESSAGE: 'chat:message',
   CHAT_QUESTION: 'chat:question',
   ENGAGEMENT_UPDATE: 'engagement:update', // 멘토 전용
@@ -77,14 +76,6 @@ export interface RoomJoinAck {
 export interface RoomParticipantsPayload {
   sessionId: number;
   members: { userId: number; name: string; role: 'MENTOR' | 'MENTEE' }[];
-}
-
-export interface SttSegmentPayload {
-  sessionId: number;
-  speakerId: number;
-  text: string;
-  startMs: number;
-  endMs: number;
 }
 
 export interface ChatMessagePayload {
