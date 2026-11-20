@@ -20,6 +20,12 @@ export const envValidationSchema = Joi.object({
   AI_MOCK: Joi.boolean().default(true),
   INTERNAL_API_KEY: Joi.string().required(),
 
+  // 카카오 로그인 (비워 두면 /auth/kakao 가 503 "설정되지 않았습니다")
+  KAKAO_REST_API_KEY: Joi.string().allow('').optional(),
+  KAKAO_CLIENT_SECRET: Joi.string().allow('').optional(),
+  // 카카오 콘솔에 등록한 Redirect URI 와 같아야 함 (프론트 콜백 페이지 주소)
+  KAKAO_REDIRECT_URI: Joi.string().uri().default('http://localhost:3001/auth/kakao/callback'),
+
   CHECKLIST_DUE_DAYS: Joi.number().min(0).default(14),
   SURVEY_REMIND_HOURS: Joi.number().min(0).default(24),
 });
