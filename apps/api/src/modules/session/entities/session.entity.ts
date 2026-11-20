@@ -46,6 +46,13 @@ export class Session {
   @Column({ name: 'extra_fee_per_10min', type: 'int', default: 0 })
   extraFeePer10min!: number;
 
+  /**
+   * 공개 세션: 공개 목록(GET /sessions/public)에 노출돼 누구나 탑승
+   * 비공개 세션: 호출 코드(초대 링크)를 받은 사람만 탑승 — 멘토가 배차 요청 때 선택
+   */
+  @Column({ name: 'is_public', type: 'boolean', default: false })
+  isPublic!: boolean;
+
   /** 1:1 은 1, 1:N 은 최대 50 */
   @Column({ name: 'max_participants', type: 'smallint', default: 1 })
   maxParticipants!: number;

@@ -136,5 +136,76 @@ Content-Type: application/json
 { "destination": "이력서 피드백 받고 싶어요", "readinessLevel": 3 }
 
 
+########## 공개 세션 · 중간 탑승 · 가짜 결제 (api-contract 4번) ##########
+### 위 1 · 2번(회원가입)을 먼저 실행. 이미 가입돼 있으면 아래 로그인부터
 
+### P1. 멘토 로그인
+# @name pMentor
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{ "email": "mentor@test.com", "password": "password123" }
+
+### P2. 멘티 1 · 2 로그인
+# @name pMenteeA
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{ "email": "mentee@test.com", "password": "password123" }
+
+###
+# @name pMenteeB
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{ "email": "mentee1@test.com", "password": "password123" }
+
+### P3. 공개 1:N 합승 세션 만들기 (isPublic: true)
+# @name pSession
+POST {{api}}/sessions
+Authorization: Bearer {{pMentor.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "type": "GROUP", "title": "신입 포트폴리오 공개 리뷰", "baseMinutes": 10, "baseFee": 15000, "extraFeePer10min": 3000, "maxParticipants": 4, "isPublic": true }
+
+### P4. 멘티 1: 공개 목록 → 방금 만든 세션이 보여야 함 (status WAITING, elapsedSec null)
+GET {{api}}/sessions/public
+Authorization: Bearer {{pMenteeA.response.body.$.accessToken}}
+
+### P5. 멘티 1 탑승 (대기 중) → payment.status PAID, midRide false
+POST {{api}}/sessions/{{pSession.response.body.$.id}}/participants
+Authorization: Bearer {{pMenteeA.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "destination": "백엔드 포트폴리오 프로젝트를 고르고 싶어요", "readinessLevel": 2 }
+
+### P6. 운행 시작
+PATCH {{api}}/sessions/{{pSession.response.body.$.id}}/start
+Authorization: Bearer {{pMentor.response.body.$.accessToken}}
+
+### P7. 멘티 2: 공개 목록 → 운행 중(LIVE)인데도 보여야 함 (elapsedSec 있음)
+### ⏱ 여기서 1~2분 기다리면 정산 차이가 더 잘 보임
+GET {{api}}/sessions/public
+Authorization: Bearer {{pMenteeB.response.body.$.accessToken}}
+
+### P8. 멘티 2 중간 탑승 → midRide true, meterStartedAt = 지금
+# @name pRideB
+POST {{api}}/sessions/{{pSession.response.body.$.id}}/participants
+Authorization: Bearer {{pMenteeB.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "destination": "취업 준비 순서를 정리하고 싶어요", "readinessLevel": 3 }
+
+### P9. 멘토 본인은 공개 목록에 자기 세션이 안 보여야 함
+GET {{api}}/sessions/public
+Authorization: Bearer {{pMentor.response.body.$.accessToken}}
+
+### P10. 하차 → 백엔드 터미널에 탑승자별 "정산: N초 → N원 (기결제 15000원)" 로그 2줄
+PATCH {{api}}/sessions/{{pSession.response.body.$.id}}/end
+Authorization: Bearer {{pMentor.response.body.$.accessToken}}
+
+### P11. 멘티 2 영수증 → rideStartedAt · midRide · durationMin · paidBaseFee · extraFee · totalFee 확인
+### (영수증이 PENDING 이면 10초 뒤 다시)
+GET {{api}}/participants/{{pRideB.response.body.$.id}}/receipt
+Authorization: Bearer {{pMenteeB.response.body.$.accessToken}}
 

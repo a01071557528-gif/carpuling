@@ -49,7 +49,18 @@ export class SessionParticipant {
   @CreateDateColumn({ name: 'joined_at', type: 'timestamptz' })
   joinedAt!: Date;
 
-  /** 하차 시 확정 */
+  /** 탑승할 때 결제한 기본요금 (가짜 결제 — 실제 결제 연동 없음) */
+  @Column({ name: 'paid_base_fee', type: 'int', nullable: true })
+  paidBaseFee!: number | null;
+
+  @Column({ name: 'paid_at', type: 'timestamptz', nullable: true })
+  paidAt!: Date | null;
+
+  /** 하차 시 확정: 이 탑승자의 전체 요금. 중간 탑승자는 탄 시점부터 계산 */
   @Column({ name: 'total_fee', type: 'int', nullable: true })
   totalFee!: number | null;
+
+  /** 하차 시 확정: 하차 후 정산할 연장 요금 = total_fee − paid_base_fee */
+  @Column({ name: 'extra_fee', type: 'int', nullable: true })
+  extraFee!: number | null;
 }

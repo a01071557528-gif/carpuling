@@ -12,6 +12,8 @@ export interface Session {
   baseFee: number;
   extraFeePer10min: number;
   maxParticipants: number;
+  /** true 공개(목록 노출) · false 비공개(호출 코드로만) */
+  isPublic: boolean;
   startedAt: string | null;
   endedAt: string | null;
   createdAt: string;
@@ -33,6 +35,8 @@ export interface CreateSessionInput {
   extraFeePer10min?: number;
   /** GROUP 일 때만 (2 ~ 50) */
   maxParticipants?: number;
+  /** 공개(목록 노출) · 비공개(호출 코드로만). 안 보내면 비공개 */
+  isPublic?: boolean;
 }
 
 /** S-02 배차 요청 — 응답의 inviteLink 는 "/ride/{code}" 형태의 상대 경로 */
@@ -84,9 +88,31 @@ export interface JoinSessionInput {
   readinessLevel: number;
 }
 
+/** GET /sessions/public — 지금 탈 수 있는 공개 택시 (멘토 품질지수 높은 순) */
+export interface PublicSession extends InviteSession {
+  /** 운행 중이면 지금까지 지난 초, 대기 중이면 null */
+  elapsedSec: number | null;
+}
+
+export function listPublicSessions(token: string) {
+  return api<PublicSession[]>("/sessions/public", { token });
+}
+
+export interface JoinResult {
+  /** participantId */
+  id: number;
+  sessionId: number;
+  /** 가짜 결제 — 실제 결제 없음 */
+  payment: { baseFee: number; paidAt: string; status: "PAID" };
+  /** 운행 중에 탔는지 (1:N 합승 중간 탑승) */
+  midRide: boolean;
+  /** 내 미터기 시작 시각. 대기 중 탑승이면 null (운행 시작 시각부터) */
+  meterStartedAt: string | null;
+}
+
 /** S-03 탑승 — 응답 id 가 participantId (설문 · 영수증에 사용) */
 export function joinSession(token: string, sessionId: number, input: JoinSessionInput) {
-  return api<{ id: number; sessionId: number }>(`/sessions/${sessionId}/participants`, {
+  return api<JoinResult>(`/sessions/${sessionId}/participants`, {
     method: "POST",
     token,
     body: JSON.stringify(input),
