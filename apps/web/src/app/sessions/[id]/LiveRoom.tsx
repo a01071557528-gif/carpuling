@@ -40,6 +40,12 @@ function gridColsClass(count: number) {
 }
 const roleLabel = (role: Role) => (role === "MENTOR" ? "멘토" : "멘티");
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
+
+/** 백엔드 meter.calculator.ts 와 같은 공식: 기본요금 + ceil(초과 시간 / 10분) × 10분당 추가요금 */
+const fareOf = (s: Pick<Session, "baseMinutes" | "baseFee" | "extraFeePer10min">, elapsedSec: number) => {
+  const overSec = Math.max(0, elapsedSec - Number(s.baseMinutes) * 60);
+  return Number(s.baseFee) + Math.ceil(overSec / 600) * Number(s.extraFeePer10min);
+};
 const clock = (sec: number) => {
   const s = Math.max(0, Math.floor(sec));
   const h = Math.floor(s / 3600);
@@ -72,6 +78,8 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
+  /** 내 탑승 시각 — 운행 중에 탔으면(중간 탑승) 내 미터기는 이때부터 */
+  const [myJoinedAt, setMyJoinedAt] = useState<string | null>(null);
   const [role, setRole] = useState<Role | null>(null);
   const [myUserId, setMyUserId] = useState<number | null>(null);
   /** 멘티의 탑승 번호 — 하차 후 설문(S-06)으로 이동할 때 사용 */
@@ -154,6 +162,7 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
       const s = await getSession(auth.accessToken, sessionId);
       if (disposed) return;
       setSession(s);
+      setMyJoinedAt(s.participants?.find((p) => Number(p.menteeId) === Number(auth.user.userId))?.joinedAt ?? null);
       if (s.status === SessionStatus.ENDED) {
         setPhase("ended");
         return;
@@ -419,6 +428,12 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
   const isGroupMentee = session?.type === SessionType.GROUP && role === "MENTEE";
   const allowedSec = (meter?.allowedMinutes ?? session?.baseMinutes ?? 0) * 60;
   const overtime = meter ? meter.elapsedSec > allowedSec : false;
+  // 중간 탑승자: 운행 시작 뒤에 탄 멘티는 미터기 · 요금을 탄 시점부터 따로 보여 줌 (정산도 이 기준)
+  const startedMs = session?.startedAt ? new Date(session.startedAt).getTime() : null;
+  const myOffsetSec =
+    startedMs != null && myJoinedAt ? Math.max(0, Math.floor((new Date(myJoinedAt).getTime() - startedMs) / 1000)) : 0;
+  const midRider = role === "MENTEE" && myOffsetSec > 0;
+  const myElapsedSec = meter ? Math.max(0, meter.elapsedSec - myOffsetSec) : 0;
   const isGroup = session?.type === SessionType.GROUP;
   const menteeCount = members.filter((m) => m.role === "MENTEE").length;
   const mentorUserId = session ? Number(session.mentorId) : null;
@@ -464,7 +479,27 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
           </span>
         )}
         <div className="flex items-center gap-4 rounded-xl bg-white/10 px-4 py-2" aria-label="미터기">
-          {live && meter ? (
+          {live && meter && midRider && session ? (
+            <>
+              <span
+                className={`font-mono text-xl font-extrabold tabular-nums ${
+                  myElapsedSec > session.baseMinutes * 60 ? "text-red-400" : "text-taxi"
+                }`}
+              >
+                {clock(myElapsedSec)}
+              </span>
+              <span className="text-sm text-white/70">/ 기본 {session.baseMinutes}분</span>
+              <span className="text-base font-bold">{won(fareOf(session, myElapsedSec))}</span>
+              <span
+                className="hidden text-xs leading-tight text-white/60 sm:block"
+                title="운행 중에 합승해서 미터기와 요금이 탄 시점부터 계산돼요"
+              >
+                내 요금 (중간 탑승)
+                <br />
+                운행 전체 {clock(meter.elapsedSec)}
+              </span>
+            </>
+          ) : live && meter ? (
             <>
               <span className={`font-mono text-xl font-extrabold tabular-nums ${overtime ? "text-red-400" : "text-taxi"}`}>
                 {clock(meter.elapsedSec)}

@@ -20,8 +20,18 @@ export interface ReceiptView {
   mentorName: string | null;
   startedAt: string | null;
   endedAt: string | null;
+  /** 내가 탄 시간(분) — 중간 탑승이면 탄 시점부터 */
   durationMin: number | null;
+  /** 내 미터기 시작 = max(운행 시작, 내 탑승) */
+  rideStartedAt?: string | null;
+  /** 운행 중에 탔는지 (1:N 합승 중간 탑승) */
+  midRide?: boolean;
   destination: string;
+  /** 탈 때 결제한 기본요금 (가짜 결제). 예전 탑승은 null */
+  paidBaseFee?: number | null;
+  paidAt?: string | null;
+  /** 하차 후 정산한 연장 요금 = totalFee − paidBaseFee */
+  extraFee?: number | null;
   /** DB numeric 이라 문자열로 올 수 있음 */
   totalFee: number | string | null;
   status: ReceiptViewStatus;
