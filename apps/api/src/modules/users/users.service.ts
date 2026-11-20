@@ -26,6 +26,15 @@ export class UsersService {
       .getOne();
   }
 
+  findByKakaoId(kakaoId: string) {
+    return this.users.findOne({ where: { kakaoId } });
+  }
+
+  /** 이메일로 가입한 기존 계정에 카카오 로그인 연결 */
+  linkKakao(userId: number, kakaoId: string) {
+    return this.users.update({ id: userId }, { kakaoId });
+  }
+
   async getById(id: number) {
     const user = await this.users.findOne({ where: { id }, relations: { mentorProfile: true } });
     if (!user) throw new NotFoundException('사용자를 찾을 수 없습니다.');
@@ -35,9 +44,11 @@ export class UsersService {
   /** 회원 + (멘토라면) 멘토 프로필을 한 트랜잭션으로 생성 */
   create(input: {
     email: string;
-    passwordHash: string;
+    /** 카카오 가입은 비밀번호 없음 */
+    passwordHash: string | null;
     name: string;
     role: UserRole;
+    kakaoId?: string | null;
     mentorProfile?: MentorProfileDto;
   }) {
     return this.dataSource.transaction(async (em) => {
@@ -47,6 +58,7 @@ export class UsersService {
           passwordHash: input.passwordHash,
           name: input.name,
           role: input.role,
+          kakaoId: input.kakaoId ?? null,
         }),
       );
       if (input.role === UserRole.MENTOR) {

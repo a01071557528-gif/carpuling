@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { UserRole } from "@carpuling/shared";
-import { HOME_PATH, login, saveAuth } from "@/lib/auth";
+import { HOME_PATH, login, safeNextPath, saveAuth } from "@/lib/auth";
+import { isKakaoConfigured, startKakaoLogin } from "@/lib/kakao";
 
 const ROLE_OPTIONS = [
   { value: UserRole.MENTOR, emoji: "🚕", label: "멘토", sub: "택시기사" },
@@ -16,8 +17,7 @@ const inputClass =
 
 /** 로그인 후 돌아갈 경로 (?next=/ride/K7F29Q). 외부 주소로 튕기지 않도록 내부 경로만 허용 */
 function nextPath() {
-  const next = new URLSearchParams(window.location.search).get("next");
-  return next?.startsWith("/") && !next.startsWith("//") ? next : null;
+  return safeNextPath(new URLSearchParams(window.location.search).get("next"));
 }
 
 export default function LoginForm() {
@@ -27,6 +27,9 @@ export default function LoginForm() {
   const [role, setRole] = useState<UserRole>(UserRole.MENTEE);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // 회원가입으로 넘어가도 ?next= 를 유지 (호출 코드 링크 → 가입 → 바로 탑승 화면)
+  const [next, setNext] = useState<string | null>(null);
+  useEffect(() => setNext(nextPath()), []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -126,14 +129,17 @@ export default function LoginForm() {
       <div className="mt-3 grid grid-cols-2 gap-3">
         <button
           type="button"
-          // TODO: 백엔드 카카오 로그인 구현 후 인가 URL 로 이동
-          onClick={() => setError("카카오 로그인은 준비 중입니다.")}
-          className="h-12 rounded-xl bg-surface text-[15px] font-bold transition hover:bg-[#e4e4e4]"
+          onClick={() =>
+            isKakaoConfigured()
+              ? startKakaoLogin({ role, next })
+              : setError("카카오 로그인이 설정되지 않았습니다. (NEXT_PUBLIC_KAKAO_REST_API_KEY)")
+          }
+          className="h-12 rounded-xl bg-[#FEE500] text-[15px] font-bold text-black/85 transition hover:brightness-95"
         >
           카카오 로그인
         </button>
         <Link
-          href={`/signup?role=${role}`}
+          href={`/signup?role=${role}${next ? `&next=${encodeURIComponent(next)}` : ""}`}
           className="flex h-12 items-center justify-center rounded-xl bg-surface text-[15px] font-bold transition hover:bg-[#e4e4e4]"
         >
           회원가입

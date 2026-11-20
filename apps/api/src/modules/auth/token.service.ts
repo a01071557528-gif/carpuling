@@ -9,6 +9,12 @@ interface JwtPayload {
   name: string;
 }
 
+export interface KakaoSignupPayload {
+  kakaoId: string;
+  email: string | null;
+  nickname: string | null;
+}
+
 /** Access(1h) / Refresh(14d) 토큰 발급 · 검증. HTTP 가드와 소켓 인증이 함께 사용합니다. */
 @Injectable()
 export class TokenService {
@@ -29,6 +35,27 @@ export class TokenService {
         expiresIn: this.config.getOrThrow<string>('JWT_REFRESH_TTL') as any,
       }),
     };
+  }
+
+  /**
+   * 카카오로 처음 온 사용자가 역할 · 이름을 입력하는 동안 들고 있을 10분짜리 토큰
+   * 액세스 토큰과 비밀키를 다르게 해서, 이 토큰으로는 API 를 호출할 수 없게 함
+   */
+  issueKakaoSignup(payload: KakaoSignupPayload) {
+    return this.jwt.sign(payload, { secret: this.kakaoSignupSecret(), expiresIn: '10m' });
+  }
+
+  verifyKakaoSignup(token: string): KakaoSignupPayload {
+    try {
+      const p = this.jwt.verify<KakaoSignupPayload>(token, { secret: this.kakaoSignupSecret() });
+      return { kakaoId: String(p.kakaoId), email: p.email ?? null, nickname: p.nickname ?? null };
+    } catch {
+      throw new UnauthorizedException('가입 시간이 지났습니다. 카카오 로그인을 다시 해 주세요.');
+    }
+  }
+
+  private kakaoSignupSecret() {
+    return `${this.config.getOrThrow<string>('JWT_ACCESS_SECRET')}:kakao-signup`;
   }
 
   verifyAccess(token: string): AuthUser {

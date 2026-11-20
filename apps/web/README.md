@@ -10,6 +10,7 @@ npm run dev:web
 ```
 
 - `apps/web/.env.local` 에 `NEXT_PUBLIC_API_URL=http://localhost:3000` (커밋 금지)
+- 카카오 로그인: `.env.local` 에 `NEXT_PUBLIC_KAKAO_REST_API_KEY=<REST API 키>` · `NEXT_PUBLIC_KAKAO_REDIRECT_URI=http://localhost:3001/auth/kakao/callback` (백엔드 `KAKAO_REDIRECT_URI` 와 같은 값)
 - 화면을 실제로 쓰려면 백엔드도 띄워야 함: `npm run dev:api` → http://localhost:3000/docs
 
 ## 스택
@@ -25,6 +26,8 @@ src/
 ├── app/
 │   ├── home/                   S-00 홈 (역할에 따라 내용 분기, 목업)
 │   ├── login/                  S-01 로그인
+│   ├── signup/                 S-01 회원가입
+│   ├── auth/kakao/callback/    S-01 카카오 로그인 콜백 · 첫 가입 정보 입력
 │   ├── mentor/
 │   │   ├── page.tsx            멘토 홈 (임시: 배차 요청으로 redirect)
 │   │   ├── sessions/new/       S-02 배차 요청
@@ -40,7 +43,8 @@ src/
 │   └── PageState.tsx           로딩 · 에러 박스
 └── lib/
     ├── api.ts                  fetch 래퍼 (NestJS 에러 → ApiError)
-    ├── auth.ts                 로그인 · 토큰 저장 · 역할별 홈
+    ├── auth.ts                 로그인 · 회원가입 · 카카오 · 토큰 저장 · 역할별 홈
+    ├── kakao.ts                카카오 인가 페이지 이동 · state 검사
     ├── use-auth.ts             로그인 필요 화면 훅 (없거나 401 → /login?next=)
     ├── sessions.ts             세션 생성 · 조회 · 시작 · 탑승, participantId 저장
     ├── receipts.ts             설문 · 영수증 · 이행 체크 · 대화록
@@ -54,7 +58,8 @@ src/
 | 화면 | 경로 | 상태 | 비고 |
 |---|---|---|---|
 | S-01 로그인 | `/login` | ✅ | 역할 선택 · 계정 역할 불일치 안내 · `?next=` 복귀 |
-| S-01 회원가입 | `/signup` | ⬜ | 로그인 화면에 링크만 있음 |
+| S-01 회원가입 | `/signup` | ✅ | 역할 선택(`?role=` 이어받기) · 멘토 프로필(회사 · 직무 · 경력, 선택) · 가입 후 바로 로그인 · `?next=` 복귀 |
+| S-01 카카오 로그인 | `/auth/kakao/callback` | ✅ | 인가 코드 → `POST /auth/kakao`. 처음이면 역할 · 이름 · 멘토 프로필 입력 후 `POST /auth/kakao/signup`. `state` 검사 · `?next=` 복귀 |
 | S-02 배차 요청 | `/mentor/sessions/new` | ✅ | 호출 코드 발급 · 링크 복사/공유 · 탑승 인원 5초 폴링 · 운행 시작 |
 | S-03 승차 · 목적지 | `/ride/[code]` | ✅ | 택시 정보 · 목적지(10자+) · 준비도 1~5 · 탑승 |
 | S-00 홈 (멘토 · 멘티 공용) | `/home` | 🎨 목업 | 역할별 메뉴 · 세션방 만들기/코드 탑승. 멘토 계정은 뱃지로 멘토 모드 ON/OFF (OFF 면 멘티 화면). 로그인 없이 `?role=mentor` · `?role=mentee` 로 확인 |
