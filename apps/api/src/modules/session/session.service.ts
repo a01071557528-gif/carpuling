@@ -276,6 +276,8 @@ export class SessionService {
         name: p.mentee.name,
         destination: p.destination,
         readinessLevel: p.readinessLevel,
+        // 중간 탑승자 화면의 "내 요금" 계산용 (미터기 시작 = max(운행 시작, 탑승 시각))
+        joinedAt: p.joinedAt,
       })),
     };
   }

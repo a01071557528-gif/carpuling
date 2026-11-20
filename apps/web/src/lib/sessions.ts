@@ -25,6 +25,8 @@ export interface SessionParticipant {
   name: string;
   destination: string;
   readinessLevel: number;
+  /** 탑승 시각 — 운행 중에 탔으면 내 미터기는 이때부터 */
+  joinedAt: string;
 }
 
 export interface CreateSessionInput {

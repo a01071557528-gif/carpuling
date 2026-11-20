@@ -60,7 +60,7 @@ export default function ReceiptView({ participantId }: { participantId: number }
     };
   }, [auth, validId, participantId, router, handleAuthError]);
 
-  // 기본요금 · 추가요금 분리용 (영수증 응답엔 총액만 있음)
+  // 예전 탑승(결제 기록 없음) 영수증의 기본요금 표시용 — 새 영수증은 paidBaseFee 를 씀
   const sessionId = receipt?.sessionId;
   useEffect(() => {
     if (!auth || !sessionId) return;
@@ -139,11 +139,14 @@ export default function ReceiptView({ participantId }: { participantId: number }
 /** ① 영수증 본문 */
 function ReceiptCard({ receipt, baseFee }: { receipt: Receipt; baseFee: number | null }) {
   const total = receipt.totalFee != null ? Number(receipt.totalFee) : null;
-  const extra = total != null && baseFee != null ? Math.max(0, total - baseFee) : null;
+  // 탈 때 결제한 기본요금 (없으면 예전 탑승 → 세션 요금표의 기본요금으로 표시)
+  const paid = receipt.paidBaseFee != null ? Number(receipt.paidBaseFee) : baseFee;
+  const extra =
+    receipt.extraFee != null ? Number(receipt.extraFee) : total != null && paid != null ? Math.max(0, total - paid) : null;
   const meta = [
     dotDate(receipt.endedAt ?? receipt.startedAt),
     receipt.mentorName ? `${receipt.mentorName} 멘토` : null,
-    receipt.durationMin != null ? `${receipt.durationMin}분` : null,
+    receipt.durationMin != null ? `${receipt.midRide ? "중간 탑승 · " : ""}${receipt.durationMin}분` : null,
   ].filter(Boolean);
   const points = receipt.keyPoints ?? [];
 
@@ -173,17 +176,53 @@ function ReceiptCard({ receipt, baseFee }: { receipt: Receipt; baseFee: number |
         </dd>
       </dl>
 
-      <footer className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-dashed border-line pt-5 text-[16px]">
-        <span>
-          {baseFee != null && extra != null
-            ? `기본요금 ${won(baseFee)}${extra > 0 ? ` + 추가요금 ${won(extra)}` : ""}`
-            : "운행 요금"}
-        </span>
-        <strong className="text-[18px]">{total != null ? `${won(total)}원` : "정산 중"}</strong>
+      {/* 결제 내역: 탈 때 기본요금 결제 + 하차 후 연장 요금 정산 (시연용 가짜 결제) */}
+      <footer className="border-t-2 border-dashed border-line pt-5 text-[15px]">
+        <p className="text-[14px] font-bold text-ink-muted">결제 내역</p>
+        <dl className="mt-3 space-y-2">
+          <FareRow
+            label="기본요금"
+            note={receipt.paidAt ? `탑승 시 결제 완료 · ${shortDate(receipt.paidAt)}` : "탑승 시 결제"}
+            amount={paid}
+          />
+          <FareRow
+            label="연장 요금"
+            note={extra != null && extra > 0 ? "기본 시간 초과 · 하차 후 정산 완료" : "기본 시간 안에 하차"}
+            amount={extra}
+          />
+        </dl>
+        {receipt.midRide && receipt.rideStartedAt && (
+          <p className="mt-2 text-[13px] text-ink-muted">
+            🚐 운행 중에 합승해서 미터기는 탄 시점({timeOf(receipt.rideStartedAt)})부터 계산됐어요.
+          </p>
+        )}
+        <div className="mt-4 flex items-baseline justify-between border-t border-line pt-4">
+          <span className="font-bold">합계</span>
+          <strong className="text-[20px]">{total != null ? `${won(total)}원` : "정산 중"}</strong>
+        </div>
+        <p className="mt-1 text-right text-[12px] text-ink-muted">시연용 가짜 결제 · 실제로 청구되지 않아요</p>
       </footer>
     </article>
   );
 }
+
+function FareRow({ label, note, amount }: { label: string; note: string; amount: number | null }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt>
+        {label}
+        <span className="ml-2 text-[13px] text-ink-muted">{note}</span>
+      </dt>
+      <dd className="shrink-0 tabular-nums">{amount != null ? `${won(amount)}원` : "-"}</dd>
+    </div>
+  );
+}
+
+/** "14:05" */
+const timeOf = (iso: string) => {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
 
 /** ④ 이행 체크 안내 — 열리기 전 · 열림 · 제출 완료 · 마감 */
 function CheckNotice({ receipt }: { receipt: Receipt }) {
