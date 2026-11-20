@@ -15,11 +15,13 @@ import {
   type RoomJoinAck,
   type RoomParticipantsPayload,
   type ChatMessagePayload,
+  type EngagementUpdatePayload,
 } from "@carpuling/shared";
 import { loadAuth } from "@/lib/auth";
 import { MediaRoom } from "@/lib/media-room";
 import { endSession, getSession, loadParticipantId, startSession, type Session } from "@/lib/sessions";
 import { getChatHistory } from "@/lib/chat";
+import { EngagementTracker } from "@/lib/engagement";
 import { ask, connectSocket, exceptionText } from "@/lib/socket";
 
 type Role = "MENTOR" | "MENTEE";
@@ -91,6 +93,10 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
   const [sendingChat, setSendingChat] = useState(false);
   const [meter, setMeter] = useState<MeterTickPayload | null>(null);
   const [warn, setWarn] = useState<MeterWarnPayload | null>(null);
+  /** 멘토 화면: 멘티별 최근 몰입도 + 평균 (engagement:update) */
+  const [engagement, setEngagement] = useState<{ byParticipant: Record<number, number>; average: number } | null>(null);
+  /** 멘티 화면: 내 몰입도 측정 상태 */
+  const [measuring, setMeasuring] = useState<"off" | "loading" | "on">("off");
 
   const [busy, setBusy] = useState(false);
   const [confirmEnd, setConfirmEnd] = useState(false);
@@ -174,6 +180,13 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
       });
       sock.on(ServerEvents.CHAT_MESSAGE, (p: ChatMessagePayload) => setChat((prev) => mergeChat(prev, [p])));
       sock.on(ServerEvents.METER_TICK, (p: MeterTickPayload) => setMeter(p));
+      // 멘토에게만 옴 — 멘티가 5초마다 보낸 몰입도
+      sock.on(ServerEvents.ENGAGEMENT_UPDATE, (p: EngagementUpdatePayload) =>
+        setEngagement((prev) => ({
+          byParticipant: { ...prev?.byParticipant, [p.participantId]: p.score },
+          average: p.average,
+        })),
+      );
       sock.on(ServerEvents.METER_WARN, (p: MeterWarnPayload) => setWarn(p));
       sock.on(ServerEvents.METER_EXTENDED, (p: MeterExtendedPayload) => {
         setWarn(null);
@@ -252,6 +265,30 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
       teardown();
     };
   }, [sessionId, router, syncRemoteIds]);
+
+  // 멘티 · 운행 중 · 카메라 있음 → 몰입도 측정 시작 (5초마다 engagement:tick). 영상은 보내지 않고 숫자만
+  const sessionStatus = session?.status;
+  useEffect(() => {
+    if (role !== "MENTEE" || sessionStatus !== SessionStatus.LIVE || !localStream?.getVideoTracks().length) return;
+
+    const tracker = new EngagementTracker({
+      sessionId,
+      onTick: (payload) => {
+        const sock = socketRef.current;
+        if (sock?.connected) sock.emit(ClientEvents.ENGAGEMENT_TICK, payload);
+      },
+      onError: (message) => {
+        setNotice(message);
+        setMeasuring("off");
+      },
+    });
+    setMeasuring("loading");
+    tracker.start(localStream).then(() => setMeasuring((m) => (m === "loading" ? "on" : m)));
+    return () => {
+      tracker.stop();
+      setMeasuring("off");
+    };
+  }, [role, sessionStatus, localStream, sessionId]);
 
   // ───────── 조작 ─────────
 
@@ -416,6 +453,16 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
           <StatusBadge status={session?.status} connecting={phase === "connecting"} />
         </div>
 
+        <div className="flex flex-wrap items-center gap-3">
+        {role === "MENTOR" && live && <EngagementGauge engagement={engagement} isGroup={session?.type === SessionType.GROUP} />}
+        {role === "MENTEE" && live && measuring !== "off" && (
+          <span
+            className="rounded-full bg-white/10 px-3 py-1.5 text-xs text-white/80"
+            title="카메라 영상으로 화면 응시 · 끄덕임만 계산해요. 영상과 얼굴 사진은 어디에도 전송되지 않아요."
+          >
+            {measuring === "loading" ? "👀 몰입도 측정 준비 중…" : camOn ? "👀 몰입도 측정 중 · 영상은 전송 안 함" : "👀 카메라를 꺼서 측정 쉬는 중"}
+          </span>
+        )}
         <div className="flex items-center gap-4 rounded-xl bg-white/10 px-4 py-2" aria-label="미터기">
           {live && meter ? (
             <>
@@ -430,6 +477,7 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
               {live ? "미터기 준비 중…" : `기본 ${session?.baseMinutes ?? "-"}분 · ${session ? won(session.baseFee) : "-"}`}
             </span>
           )}
+        </div>
         </div>
       </header>
 
@@ -745,6 +793,35 @@ function RecordingNotice({ live }: { live: boolean }) {
           통화 중에는 자막이 나오지 않아요. 하차 후 AI가 대화를 정리해 영수증으로 드려요.
         </p>
       </div>
+    </div>
+  );
+}
+
+/** 멘토 전용: 멘티 몰입도 게이지 (1:1 은 그 멘티 점수, 1:N 은 평균) */
+function EngagementGauge({
+  engagement,
+  isGroup,
+}: {
+  engagement: { byParticipant: Record<number, number>; average: number } | null;
+  isGroup: boolean;
+}) {
+  if (!engagement) {
+    return <span className="rounded-full bg-white/10 px-3 py-1.5 text-xs text-white/60">👀 멘티 몰입도 측정 대기 중</span>;
+  }
+  const value = Math.max(0, Math.min(100, Math.round(engagement.average)));
+  const color = value >= 70 ? "bg-emerald-400" : value >= 40 ? "bg-taxi" : "bg-red-400";
+  const count = Object.keys(engagement.byParticipant).length;
+  return (
+    <div
+      className="flex items-center gap-2.5 rounded-xl bg-white/10 px-3.5 py-2"
+      aria-label={`멘티 몰입도 ${value}점`}
+      title="멘티 화면 응시 · 끄덕임으로 5초마다 계산해요. 운행리포트 품질지수의 15%에 반영돼요."
+    >
+      <span className="text-xs text-white/70">{isGroup ? `몰입도 평균 (${count}명)` : "멘티 몰입도"}</span>
+      <span className="block h-2 w-20 overflow-hidden rounded-full bg-white/15">
+        <span className={`block h-full rounded-full transition-all duration-700 ${color}`} style={{ width: `${value}%` }} />
+      </span>
+      <span className="w-7 text-right font-mono text-sm font-bold tabular-nums">{value}</span>
     </div>
   );
 }

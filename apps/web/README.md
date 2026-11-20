@@ -46,7 +46,8 @@ src/
     ├── receipts.ts             설문 · 영수증 · 이행 체크 · 대화록
     ├── quality.ts              운행리포트 (GET /quality/me)
     ├── socket.ts · chat.ts     소켓 연결 · 채팅 기록
-    └── media-room.ts           mediasoup 화상
+    ├── media-room.ts           mediasoup 화상
+    └── engagement.ts           MediaPipe 몰입도 측정 (영상 전송 없이 숫자만)
 ```
 
 ## 진행 현황
@@ -58,7 +59,7 @@ src/
 | S-02 배차 요청 | `/mentor/sessions/new` | ✅ | 호출 코드 발급 · 링크 복사/공유 · 탑승 인원 5초 폴링 · 운행 시작 |
 | S-03 승차 · 목적지 | `/ride/[code]` | ✅ | 택시 정보 · 목적지(10자+) · 준비도 1~5 · 탑승 |
 | S-00 홈 (멘토 · 멘티 공용) | `/home` | 🎨 목업 | 역할별 메뉴 · 세션방 만들기/코드 탑승. 멘토 계정은 뱃지로 멘토 모드 ON/OFF (OFF 면 멘티 화면). 로그인 없이 `?role=mentor` · `?role=mentee` 로 확인 |
-| S-04 운행 중 | `/sessions/[id]` | ✅ | 화상 · 1:N · 자막 · 채팅 · 미터기. 하차 시 멘티는 S-06 으로 자동 이동. 몰입도 미연동 |
+| S-04 운행 중 | `/sessions/[id]` | ✅ | 화상 · 1:N · 자막 · 채팅 · 미터기. 하차 시 멘티는 S-06 으로 자동 이동. 몰입도: 멘티는 MediaPipe 로 5초마다 `engagement:tick`, 멘토는 게이지 |
 | S-06 하차 설문 | `/participants/[id]/survey` | ✅ | 별점 4문항 · 한마디 · 잠긴 영수증 미리보기 (요약 생성 중이면 폴링) |
 | S-07 영수증 | `/participants/[id]/receipt` | ✅ | PENDING 폴링 · 요금(기본+추가) · 대화록 · PDF(인쇄) · 이행 체크 안내 |
 | S-08 이행 체크 | `/participants/[id]/checklist` | ✅ | 열리기 전 · 열림 · 마감 · 제출 완료 상태 |
