@@ -2,7 +2,7 @@
 ### 준비: apps/api/.env 에 AI_MOCK=true, CHECKLIST_DUE_DAYS=0 로 두면 영수증 이행 체크까지 바로 확인 가능
 
 @api = http://localhost:3000
-@internalKey = QqydiobWdY0JQGLWbsgyAqu7LOCyeNH3MbSf+MaRGpI=
+@internalKey = change-me-internal
 
 ### 1. 멘토 회원가입 (택시기사)
 # @name mentor
@@ -25,6 +25,13 @@ POST {{api}}/auth/signup
 Content-Type: application/json
 
 { "email": "mentee1@test.com", "password": "password123", "name": "이멘티2", "role": "MENTEE" }
+
+### 2-3. 멘티 회원가입 3 (손님)
+# @name mentee
+POST {{api}}/auth/signup
+Content-Type: application/json
+
+{ "email": "mentee2@test.com", "password": "password123", "name": "이멘티3", "role": "MENTEE" }
 
 ### 3. 배차 요청 — 세션 생성 (S-02)
 # @name session

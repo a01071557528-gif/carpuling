@@ -9,7 +9,8 @@ export interface QualityTrendRow {
   title: string;
   endedAt: string;
   surveyScore: Num;
-  engagementScore: Num;
+  /** 몰입도 데이터가 없으면 null */
+  engagementScore: Num | null;
   checklistScore: Num | null;
   /** true 면 이행 체크 전 → 멘토 평균으로 채운 값 */
   checklistImputed: boolean;

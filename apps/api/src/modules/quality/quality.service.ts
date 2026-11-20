@@ -101,8 +101,8 @@ export class QualityService {
       this.reports.create({ sessionId, mentorId: session.mentorId, checklistScore: null, growthScore: null });
 
     report.surveyScore = survey?.avg != null ? surveyToScore(Number(survey.avg)) : 0;
-    // 몰입도 데이터가 없으면(카메라 OFF 등) 0 으로 저장 — 정책 확정 시 수정
-    report.engagementScore = engagement?.avg != null ? round2(Number(engagement.avg)) : 0;
+    // 몰입도 데이터가 없으면(카메라 OFF · 미연동 등) null → 품질지수에서 빼고 나머지 비중을 100% 로 맞춰 계산
+    report.engagementScore = engagement?.avg != null ? round2(Number(engagement.avg)) : null;
 
     // 임시 점수에도 이행률을 넣음: 아직 제출 전이면 멘토 평균(없으면 전체 평균)으로 채움
     await this.fillChecklist(report);
@@ -223,7 +223,9 @@ export class QualityService {
 
     const score = growthToScore(current.specificityScore - previous.specificityScore);
     // 1:N 에서 여러 멘티가 각각 다음 탑승을 하면 평균으로 누적 (임시)
-    prevReport.growthScore = prevReport.growthScore == null ? score : round2((prevReport.growthScore + score) / 2);
+    // numeric 컬럼은 문자열로 읽히므로 Number() 로 바꿔서 더함 ("60.00" + 55 = "60.0055" 방지)
+    prevReport.growthScore =
+      prevReport.growthScore == null ? score : round2((Number(prevReport.growthScore) + score) / 2);
     await this.saveWithTotal(prevReport);
     this.logger.log(
       `성장 반영: mentee ${current.menteeId} 구체도 ${previous.specificityScore} → ${current.specificityScore}, ` +

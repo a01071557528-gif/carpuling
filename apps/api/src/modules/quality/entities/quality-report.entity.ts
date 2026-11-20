@@ -17,8 +17,9 @@ export class QualityReport {
   @Column({ name: 'survey_score', type: 'numeric', precision: 5, scale: 2 })
   surveyScore!: number;
 
-  @Column({ name: 'engagement_score', type: 'numeric', precision: 5, scale: 2 })
-  engagementScore!: number;
+  /** 세션 중 멘티 몰입도. 데이터가 없으면 null (품질지수에서 제외) */
+  @Column({ name: 'engagement_score', type: 'numeric', precision: 5, scale: 2, nullable: true })
+  engagementScore!: number | null;
 
   /** 이행률. 제출 전 · 미제출이면 멘토 평균(없으면 전체 평균)으로 채운 값 */
   @Column({ name: 'checklist_score', type: 'numeric', precision: 5, scale: 2, nullable: true })
