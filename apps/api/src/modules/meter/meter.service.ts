@@ -119,18 +119,28 @@ export class MeterService implements OnModuleInit, OnModuleDestroy {
     return { ok: true, allowedMinutes };
   }
 
-  /** 1-8 하차: 요금 확정 → session_participants.total_fee */
+  /**
+   * 1-8 하차: 탑승자별 요금 확정 → session_participants.total_fee · extra_fee
+   *   - 각자 미터기 시작 = max(운행 시작, 내 탑승 시각) → 중간 탑승자는 탄 시점부터
+   *   - 연장 요금(extra_fee) = 전체 요금 − 탈 때 결제한 기본요금 → 하차 후 정산
+   */
   @OnEvent(DomainEvent.SessionEnded)
   async settle(e: SessionEndedEvent) {
     this.stopTimer(e.sessionId);
     const session = await this.sessions.findOneByOrFail({ id: e.sessionId });
     if (!session.startedAt) return;
+    const startedAtMs = session.startedAt.getTime();
 
-    const elapsedSec = Math.floor((e.endedAt.getTime() - session.startedAt.getTime()) / 1000);
-    const totalFee = calculateFee(session, elapsedSec);
-    await this.participants.update({ sessionId: e.sessionId }, { totalFee });
+    const riders = await this.participants.find({ where: { sessionId: e.sessionId } });
+    for (const p of riders) {
+      const meterStartMs = Math.max(startedAtMs, p.joinedAt.getTime());
+      const elapsedSec = Math.max(0, Math.floor((e.endedAt.getTime() - meterStartMs) / 1000));
+      const totalFee = calculateFee(session, elapsedSec);
+      const paid = p.paidBaseFee ?? 0; // 결제 기록이 없는 예전 탑승은 전액을 하차 후 정산
+      await this.participants.update({ id: p.id }, { totalFee, extraFee: Math.max(0, totalFee - paid) });
+      this.logger.log(`session ${e.sessionId} · participant ${p.id} 정산: ${elapsedSec}초 → ${totalFee}원 (기결제 ${paid}원)`);
+    }
     await this.redis.del(meterKey(e.sessionId));
-    this.logger.log(`session ${e.sessionId} 정산: ${elapsedSec}초 → ${totalFee}원`);
   }
 
   private startTimer(sessionId: number) {

@@ -10,7 +10,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import Redis from 'ioredis';
 import { customAlphabet } from 'nanoid';
-import { Repository } from 'typeorm';
+import { Brackets, Repository } from 'typeorm';
 import { ReceiptStatus, SessionStatus, SessionType, UserRole } from '@carpuling/shared';
 import { AuthUser } from '../../common/decorators/current-user.decorator';
 import { DomainEvent, SessionEndedEvent, SessionStartedEvent } from '../../common/events';
@@ -25,6 +25,8 @@ import { Session } from './entities/session.entity';
 const generateInviteCode = customAlphabet('23456789ABCDEFGHJKLMNPQRSTUVWXYZ', 6);
 const INVITE_TTL_SEC = 60 * 60 * 24;
 const inviteKey = (code: string) => `invite:${code}`;
+/** 공개 세션 목록 최대 개수 */
+const PUBLIC_LIST_LIMIT = 50;
 
 export interface Membership {
   role: 'MENTOR' | 'MENTEE';
@@ -61,6 +63,7 @@ export class SessionService {
           baseFee: dto.baseFee,
           extraFeePer10min: dto.extraFeePer10min ?? 0,
           maxParticipants,
+          isPublic: dto.isPublic ?? false,
         }),
       );
       await this.redis.set(inviteKey(inviteCode), String(session.id), 'EX', INVITE_TTL_SEC);
@@ -94,15 +97,63 @@ export class SessionService {
     };
   }
 
-  /** 1-6 승차: 정원 · 중복 탑승 · 밀린 이행 체크 검사 → participants INSERT(목적지 · 준비도) */
+  /**
+   * 공개 세션 목록 — 멘토를 몰라도 골라서 탑승 (S-00 멘티 홈)
+   *   - 공개 + 자리 남음 + (대기 중 | 운행 중인 1:N 합승 = 중간 탑승)
+   *   - 내 세션 · 이미 탄 세션은 제외
+   *   - 정렬: 멘토 누적 품질지수 높은 순 → 최신 순 ("좋은 멘토가 더 많이 노출")
+   */
+  async listPublic(userId: number) {
+    const rows = await this.sessions
+      .createQueryBuilder('s')
+      .innerJoinAndSelect('s.mentor', 'm')
+      .leftJoinAndSelect('m.mentorProfile', 'mp')
+      .loadRelationCountAndMap('s.currentParticipants', 's.participants')
+      .where('s.is_public = true')
+      .andWhere(
+        new Brackets((b) =>
+          b
+            .where('s.status = :waiting', { waiting: SessionStatus.WAITING })
+            .orWhere('(s.status = :live AND s.type = :group)', { live: SessionStatus.LIVE, group: SessionType.GROUP }),
+        ),
+      )
+      .andWhere('s.mentor_id <> :me', { me: userId })
+      .andWhere(
+        '(SELECT COUNT(*) FROM session_participants p WHERE p.session_id = s.session_id) < s.max_participants',
+      )
+      .andWhere(
+        'NOT EXISTS (SELECT 1 FROM session_participants p2 WHERE p2.session_id = s.session_id AND p2.mentee_id = :me)',
+      )
+      .orderBy('mp.cumulativeQi', 'DESC', 'NULLS LAST')
+      .addOrderBy('s.createdAt', 'DESC')
+      .limit(PUBLIC_LIST_LIMIT)
+      .getMany();
+
+    const now = Date.now();
+    return rows.map((s) => {
+      // 공개 세션이라 호출 코드도 내려줌 → 프론트는 /ride/{inviteCode} 탑승 화면을 그대로 사용
+      const { mentor, ...rest } = s as Session & { currentParticipants: number };
+      return {
+        ...rest,
+        // 운행 중이면 지금까지 몇 초 지났는지 (화면: "운행 중 12분째")
+        elapsedSec: s.status === SessionStatus.LIVE && s.startedAt ? Math.floor((now - s.startedAt.getTime()) / 1000) : null,
+        mentor: {
+          userId: mentor.id,
+          name: mentor.name,
+          company: mentor.mentorProfile?.company ?? null,
+          jobTitle: mentor.mentorProfile?.jobTitle ?? null,
+          careerYears: mentor.mentorProfile?.careerYears ?? null,
+          cumulativeQi: mentor.mentorProfile?.cumulativeQi ?? 0,
+        },
+      };
+    });
+  }
+
+  /**
+   * 1-6 승차: 정원 · 중복 탑승 · 밀린 이행 체크 검사 → participants INSERT(목적지 · 준비도) + 기본요금 가짜 결제
+   * 운행 중(LIVE) 탑승은 1:N 합승만 허용 — 미터기는 탄 시점부터 (meterStartedAt)
+   */
   async join(sessionId: number, menteeId: number, dto: JoinSessionDto) {
-    const session = await this.getOrThrow(sessionId);
-    if (session.status === SessionStatus.ENDED) throw new BadRequestException('이미 종료된 운행입니다.');
-
-    if (await this.participants.exists({ where: { sessionId, menteeId } })) {
-      throw new ConflictException('이미 탑승한 세션입니다.');
-    }
-
     // 지금 체크할 수 있는(D+14~D+21) 영수증이 남아 있으면 먼저 이행 체크를 하게 함
     const pendingCheck = await this.findPendingChecklist(menteeId);
     if (pendingCheck) {
@@ -112,19 +163,46 @@ export class SessionService {
       });
     }
 
-    const count = await this.participants.count({ where: { sessionId } });
-    if (count >= session.maxParticipants) throw new ConflictException('정원이 가득 찼습니다.');
+    // 세션 행을 잠그고 정원을 셈 → 공개 목록에서 여러 명이 마지막 자리를 동시에 눌러도 정원을 넘지 않음
+    const participant = await this.sessions.manager.transaction(async (em) => {
+      const session = await em.findOne(Session, { where: { id: sessionId }, lock: { mode: 'pessimistic_write' } });
+      if (!session) throw new NotFoundException('세션을 찾을 수 없습니다.');
+      if (session.status === SessionStatus.ENDED) throw new BadRequestException('이미 종료된 운행입니다.');
+      if (session.status === SessionStatus.LIVE && session.type !== SessionType.GROUP) {
+        throw new BadRequestException('이미 운행 중인 1:1 세션에는 탑승할 수 없습니다.');
+      }
+      if (Number(session.mentorId) === Number(menteeId)) {
+        throw new BadRequestException('본인 세션에는 탑승할 수 없습니다.');
+      }
+      if (await em.exists(SessionParticipant, { where: { sessionId, menteeId } })) {
+        throw new ConflictException('이미 탑승한 세션입니다.');
+      }
+      const count = await em.count(SessionParticipant, { where: { sessionId } });
+      if (count >= session.maxParticipants) throw new ConflictException('정원이 가득 찼습니다.');
 
-    // NOTE: 동시에 여러 명이 마지막 자리를 노리면 정원을 넘을 수 있습니다.
-    // 1:N 에서 문제가 되면 트랜잭션 + SELECT ... FOR UPDATE 로 바꾸세요.
-    return this.participants.save(
-      this.participants.create({
-        sessionId,
-        menteeId,
-        destination: dto.destination,
-        readinessLevel: dto.readinessLevel,
-      }),
-    );
+      const now = new Date();
+      const saved = await em.save(
+        em.create(SessionParticipant, {
+          sessionId,
+          menteeId,
+          destination: dto.destination,
+          readinessLevel: dto.readinessLevel,
+          // 가짜 결제: 실제 PG 연동 없이 탑승 시 기본요금을 "결제 완료"로 기록
+          paidBaseFee: session.baseFee,
+          paidAt: now,
+        }),
+      );
+      return { saved, session };
+    });
+
+    const { saved, session } = participant;
+    return {
+      ...saved,
+      payment: { baseFee: saved.paidBaseFee, paidAt: saved.paidAt, status: 'PAID' as const },
+      // 운행 중 탑승이면 내 미터기는 지금부터 (대기 중 탑승이면 운행 시작 시각 = 아직 null)
+      meterStartedAt: session.status === SessionStatus.LIVE ? saved.joinedAt : null,
+      midRide: session.status === SessionStatus.LIVE,
+    };
   }
 
   /** S-02 ⑤ 운행 시작: WAITING → LIVE (미터기 시작) */
@@ -234,4 +312,4 @@ export class SessionService {
     if (!session) throw new NotFoundException('세션을 찾을 수 없습니다.');
     return session;
   }
-}
+}

@@ -11,6 +11,12 @@ const TYPE_OPTIONS = [
   { value: SessionType.GROUP, label: "1:N 라이브", sub: "합승 택시 · 화상 + 채팅" },
 ] as const;
 
+/** 공개 여부 — 배차 요청 때 멘토가 반드시 고름 */
+const VISIBILITY_OPTIONS = [
+  { value: true, label: "🌐 공개", sub: "멘티 홈 '지금 탈 수 있는 택시'에 노출돼요" },
+  { value: false, label: "🔒 비공개", sub: "호출 코드를 받은 사람만 탈 수 있어요" },
+] as const;
+
 const STATUS_LABEL: Record<SessionStatus, string> = {
   WAITING: "배차 대기",
   LIVE: "운행 중",
@@ -47,6 +53,8 @@ export default function NewSessionForm() {
   const [baseFee, setBaseFee] = useState("30,000");
   const [extraFee, setExtraFee] = useState("5,000");
   const [maxParticipants, setMaxParticipants] = useState("10");
+  // 공개 여부: 기본값 없이 멘토가 직접 고르게 함
+  const [isPublic, setIsPublic] = useState<boolean | null>(null);
   // TODO: 백엔드에 예정 일시 필드가 생기면 함께 전송 (현재 API 미지원 — 화면 표시용)
   const [scheduledAt, setScheduledAt] = useState("");
 
@@ -84,6 +92,7 @@ export default function NewSessionForm() {
     const minutes = parseNumber(baseMinutes);
     const max = parseNumber(maxParticipants);
     if (!title.trim()) return setError("세션 제목을 입력해 주세요.");
+    if (isPublic === null) return setError("공개 여부를 선택해 주세요.");
     if (minutes < 10 || minutes > 240) return setError("기본 시간은 10 ~ 240분 사이로 입력해 주세요.");
     if (!baseFee) return setError("기본 요금을 입력해 주세요.");
     if (type === SessionType.GROUP && (max < 2 || max > 50)) return setError("최대 인원은 2 ~ 50명 사이로 입력해 주세요.");
@@ -97,6 +106,7 @@ export default function NewSessionForm() {
         baseMinutes: minutes,
         baseFee: parseNumber(baseFee),
         extraFeePer10min: parseNumber(extraFee),
+        isPublic,
         ...(type === SessionType.GROUP ? { maxParticipants: max } : {}),
       });
       setSession(created);
@@ -141,6 +151,33 @@ export default function NewSessionForm() {
               );
             })}
           </div>
+        </fieldset>
+
+        {/* ①-1 공개 여부 */}
+        <fieldset className="mt-6" disabled={issued}>
+          <legend className={labelClass}>공개 여부</legend>
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            {VISIBILITY_OPTIONS.map((o) => {
+              const selected = isPublic === o.value;
+              return (
+                <button
+                  key={o.label}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setIsPublic(o.value)}
+                  className={`flex h-[84px] flex-col justify-center rounded-xl border-2 px-6 text-left transition disabled:cursor-not-allowed ${
+                    selected ? "border-ink bg-taxi-soft" : "border-line bg-white hover:border-ink/40"
+                  }`}
+                >
+                  <span className="text-base font-bold">{o.label}</span>
+                  <span className="mt-1 text-[14px] text-ink-muted">{o.sub}</span>
+                </button>
+              );
+            })}
+          </div>
+          {isPublic && type === SessionType.GROUP && (
+            <p className="mt-2 text-[13px] text-ink-muted">공개 합승 택시는 운행 중에도 자리가 남아 있으면 멘티가 중간에 탈 수 있어요.</p>
+          )}
         </fieldset>
 
         <Field id="title" label="세션 제목" className="mt-6">
@@ -315,6 +352,14 @@ function IssuedPanel({
         </li>
         <li>
           • 상태: <strong className="text-taxi">{STATUS_LABEL[session.status]}</strong>
+        </li>
+        <li>
+          • 공개 여부:{" "}
+          {session.isPublic ? (
+            <strong className="text-taxi">공개 · 멘티 홈 목록에 노출 중</strong>
+          ) : (
+            <span>비공개 · 호출 코드로만 탑승</span>
+          )}
         </li>
       </ul>
 

@@ -27,6 +27,15 @@ export class SessionController {
     return this.sessions.listMine(user);
   }
 
+  /**
+   * 공개 세션 목록 — 대기 중 세션 + 운행 중인 1:N 합승(중간 탑승), 멘토 품질지수 높은 순
+   * ⚠️ ':id' 보다 위에 있어야 함 ('public' 이 :id 로 잡히지 않도록)
+   */
+  @Get('public')
+  listPublic(@CurrentUser() user: AuthUser) {
+    return this.sessions.listPublic(user.userId);
+  }
+
   /** S-03 초대링크 진입 시 택시 정보 조회 */
   @Get('invite/:code')
   findByCode(@Param('code') code: string) {
@@ -38,7 +47,10 @@ export class SessionController {
     return this.sessions.getDetail(id, user.userId);
   }
 
-  /** S-03 탑승하기 (FR-02 ~ 04) */
+  /**
+   * S-03 탑승하기 (FR-02 ~ 04) — 기본요금 가짜 결제 포함
+   * 운행 중인 1:N 합승은 중간 탑승 가능 (응답 meterStartedAt = 내 미터기 시작 시각)
+   */
   @Post(':id/participants')
   @Roles('MENTEE')
   join(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser, @Body() dto: JoinSessionDto) {

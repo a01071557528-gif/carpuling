@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { UserRole } from "@carpuling/shared";
 import { loadAuth } from "@/lib/auth";
+import PublicSessionList from "@/components/PublicSessionList";
 
 /*
- * S-00 홈 (멘토 · 멘티 공용) — 목업. API 연동 없음.
+ * S-00 홈 (멘토 · 멘티 공용) — 목업. 멘티 화면의 "지금 탈 수 있는 택시"(PublicSessionList)만 실제 API 연동.
  * 역할: 로그인 정보 기준. 로그인 없이 볼 때는 멘티로 표시되고, ?role=mentor · ?role=mentee 로 바꿔 볼 수 있음.
  * 멘토 계정은 프로필의 뱃지로 멘토 모드를 끌 수 있고, 끄면 멘티와 같은 화면으로 다른 멘토의 세션에 탑승함.
  * 아직 없는 화면으로 가는 링크는 "#" 으로 둠.
@@ -115,6 +116,8 @@ export default function HomePage() {
       />
       <main className="mx-auto flex max-w-[1240px] flex-col gap-10 px-4 pb-16 pt-8 sm:px-6">
         {showMentorView ? <MentorHero name={name} /> : <MenteeHero name={name} />}
+        {/* 멘티 화면: 공개 세션 목록 (실제 API). 멘토 목록은 아직 목업 */}
+        {!showMentorView && <PublicSessionList />}
         <MentorList />
       </main>
     </div>

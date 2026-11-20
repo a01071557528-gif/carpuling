@@ -249,6 +249,9 @@ export class ReceiptService {
 
   private toView(p: SessionParticipant, receipt: Receipt | null) {
     const s = p.session;
+    // 내 미터기 시작 = max(운행 시작, 내 탑승) → 중간 탑승자는 탄 시점부터
+    const rideStartedAt =
+      s.startedAt && p.joinedAt ? new Date(Math.max(s.startedAt.getTime(), p.joinedAt.getTime())) : s.startedAt;
     const base = {
       participantId: p.id,
       sessionId: s.id,
@@ -256,9 +259,15 @@ export class ReceiptService {
       mentorName: s.mentor?.name,
       startedAt: s.startedAt,
       endedAt: s.endedAt,
+      rideStartedAt,
+      midRide: !!(s.startedAt && p.joinedAt && p.joinedAt > s.startedAt),
       durationMin:
-        s.startedAt && s.endedAt ? Math.round((s.endedAt.getTime() - s.startedAt.getTime()) / 60000) : null,
+        rideStartedAt && s.endedAt ? Math.round((s.endedAt.getTime() - rideStartedAt.getTime()) / 60000) : null,
       destination: p.destination,
+      // 요금: 탈 때 결제한 기본요금 + 하차 후 정산한 연장 요금 = 전체 요금
+      paidBaseFee: p.paidBaseFee,
+      paidAt: p.paidAt,
+      extraFee: p.extraFee,
       totalFee: p.totalFee,
     };
     if (!receipt) return { ...base, status: 'PENDING' as const }; // AI 요약 생성 중

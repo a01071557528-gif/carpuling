@@ -86,10 +86,65 @@ x-internal-key: <INTERNAL_API_KEY>
 - 응답이 오류면 백엔드 BullMQ 가 지수 backoff 로 3회 재시도
 - AI 서버가 준비되기 전에는 백엔드 `.env` 의 `AI_MOCK=true` 로 가짜 응답 사용
 
-## 4. 아직 정해야 할 것
+## 4. 공개 세션 · 중간 탑승 · 가짜 결제 (백엔드 ↔ 프론트 REST)
+
+멘토를 모르는 멘티도 목록에서 골라 탑승할 수 있게 합니다. 화면 작업은 프론트 담당.
+
+**① 배차 요청에 공개 여부 추가** — `POST /sessions`
+```
+{ "type": "GROUP", "title": "...", "baseFee": 15000, "maxParticipants": 4, "isPublic": true }
+```
+- `isPublic` : `true` 공개(목록 노출) · `false` 비공개(호출 코드로만). **S-02 화면에서 멘토가 반드시 고르게** 해 주세요. 안 보내면 비공개.
+
+**② 공개 세션 목록** — `GET /sessions/public` (로그인 필요)
+```
+[
+  {
+    "id": 21, "type": "GROUP", "title": "신입 포트폴리오 리뷰", "status": "LIVE", "isPublic": true, "inviteCode": "K7F29Q",
+    "baseMinutes": 40, "baseFee": 15000, "extraFeePer10min": 3000,
+    "maxParticipants": 4, "currentParticipants": 2,
+    "startedAt": "2026-11-20T05:00:00.000Z", "elapsedSec": 720,      // 대기 중이면 null
+    "mentor": { "userId": 1, "name": "김멘토", "company": "카풀링", "jobTitle": "백엔드 개발자",
+                "careerYears": 5, "cumulativeQi": "82.40" }
+  }
+]
+```
+- 보이는 세션: 공개 · 자리 남음 · (대기 중 1:1/1:N **또는** 운행 중 1:N 합승). 내 세션 · 이미 탄 세션은 빠짐
+- 정렬: 멘토 누적 품질지수(`cumulativeQi`) 높은 순 → 최신 순, 최대 50개
+- 공개 세션이라 `inviteCode` 도 내려줌 → [탑승하기]는 `/ride/{inviteCode}` (기존 S-03 탑승 화면 재사용)
+- `cumulativeQi` 는 numeric 이라 문자열로 올 수 있음 → `Number()` 로 변환
+
+**③ 탑승 (중간 탑승 · 가짜 결제)** — `POST /sessions/:id/participants` (기존 API, 응답 필드 추가)
+```
+응답 201
+{
+  "id": 40, "sessionId": 21, "menteeId": 3, "destination": "...", "readinessLevel": 2, "joinedAt": "...",
+  "paidBaseFee": 15000, "paidAt": "...",
+  "payment": { "baseFee": 15000, "paidAt": "...", "status": "PAID" },   // 가짜 결제 — 실제 결제 없음
+  "midRide": true,                    // 운행 중에 탔는지
+  "meterStartedAt": "..."             // 내 미터기 시작 시각 (대기 중 탑승이면 null → 운행 시작 시각부터)
+}
+```
+- 운행 중 탑승은 **1:N 합승만** 가능. 운행 중 1:1 → 400 `이미 운행 중인 1:1 세션에는 탑승할 수 없습니다.`
+- 정원 초과 409 `정원이 가득 찼습니다.` (동시에 눌러도 정원을 넘지 않음)
+- 중간 탑승 후 `room:join` → `media:getProducers` 로 기존 영상을 받으면 바로 합류
+- `meter:tick` 은 세션 전체 기준. 중간 탑승자 화면의 "내 요금"은 `meterStartedAt` 기준으로 따로 계산해 주세요
+
+**④ 하차 정산 · 영수증** — 영수증 응답(`GET /participants/:id/receipt` 등)에 필드 추가
+```
+"rideStartedAt": "...",  // 내 미터기 시작 = max(운행 시작, 내 탑승)
+"midRide": true,
+"durationMin": 28,       // 내가 탄 시간
+"paidBaseFee": 15000,    // 탈 때 결제
+"extraFee": 3000,        // 하차 후 정산한 연장 요금
+"totalFee": 18000        // = paidBaseFee + extraFee
+```
+- 요금 = 기본요금 + ceil(내 초과 시간 / 10분) × 10분당 추가요금. **중간 탑승자는 탄 시점부터** 계산
+
+## 5. 아직 정해야 할 것
 
 - [ ] SFU → STT 오디오 전달 방식: PlainTransport RTP 포트 할당 규칙, 포트 ↔ speakerId 매핑을 AI 에 알리는 API
 - [ ] 품질지수 산정 비율 (`apps/api/src/modules/quality/quality.formula.ts` 임시값)
 - [ ] 이행 체크 미응답 처리 (언제 FINAL 로 볼지)
 - [ ] AI 운행 피드백(FeedbackAnalyzer) 결과 저장 위치 — DB 설계서에 테이블 없음
-- [ ] 결제 연동 여부 (현재는 total_fee 계산만)
+- [ ] 실제 결제(PG) 연동 여부 — 현재는 탑승 시 기본요금 가짜 결제 + 하차 후 연장 요금 계산만 (4번)

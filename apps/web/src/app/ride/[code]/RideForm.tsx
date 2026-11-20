@@ -84,6 +84,9 @@ export default function RideForm({ code }: { code: string }) {
   }
 
   const full = session !== null && session.currentParticipants >= session.maxParticipants;
+  const live = session?.status === SessionStatus.LIVE;
+  // 운행 중 탑승(중간 탑승)은 1:N 합승만 가능
+  const liveOneOnOne = live && session?.type === SessionType.ONE_ON_ONE;
   const length = destination.trim().length;
 
   return (
@@ -145,6 +148,20 @@ export default function RideForm({ code }: { code: string }) {
           <span className={`truncate ${file ? "" : "text-ink-muted/70"}`}>{file ? file.name : "포트폴리오 · 이력서 등 파일 첨부"}</span>
         </button>
 
+        {/* 결제 · 중간 탑승 안내 */}
+        {session && !full && !liveOneOnOne && (
+          <div className="mt-6 rounded-xl bg-taxi-soft px-4 py-3.5 text-[14px] leading-relaxed">
+            <p>
+              💳 탑승할 때 기본요금 <strong>{session.baseFee.toLocaleString("ko-KR")}원</strong>이 결제돼요.
+              {session.extraFeePer10min > 0 && " 기본 시간을 넘기면 연장 요금은 하차 후 정산돼요."}
+              <span className="text-ink-muted"> (시연용 가짜 결제)</span>
+            </p>
+            {live && (
+              <p className="mt-1.5 font-bold">🚐 운행 중인 합승 택시예요. 지금 타면 미터기는 탄 시점부터 계산돼요.</p>
+            )}
+          </div>
+        )}
+
         {error && (
           <p role="alert" className="mt-5 rounded-lg bg-red-50 px-4 py-2.5 text-sm text-red-600">
             {error}
@@ -154,10 +171,18 @@ export default function RideForm({ code }: { code: string }) {
         {/* ④ 탑승하기 */}
         <button
           type="submit"
-          disabled={!session || submitting || full}
+          disabled={!session || submitting || full || liveOneOnOne}
           className="mt-6 h-[56px] w-full rounded-xl bg-ink text-base font-bold text-taxi transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {full ? "정원이 가득 찼어요" : submitting ? "탑승 중…" : "탑승하기 · 세션 입장"}
+          {full
+            ? "정원이 가득 찼어요"
+            : liveOneOnOne
+              ? "이미 운행 중인 1:1 택시예요"
+              : submitting
+                ? "결제 · 탑승 중…"
+                : live
+                  ? "결제하고 합승하기 · 세션 입장"
+                  : "결제하고 탑승하기 · 세션 입장"}
         </button>
       </form>
     </div>
