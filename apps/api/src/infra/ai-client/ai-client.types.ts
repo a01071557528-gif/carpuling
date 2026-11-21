@@ -29,7 +29,7 @@ export interface AnalyzeParticipantResponse {
   /** 3 ~ 5개 */
   checklist: string[];
   /** 멘티 발화 구체도 0 ~ 100 */
-  specificityScore: number;
+  specificityScore: number | null;
 }
 
 // ───────── STT 분기 (화상 통화 오디오 → AI) ─────────
