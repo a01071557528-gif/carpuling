@@ -2,7 +2,7 @@ import json
 
 import httpx
 
-from ai.stt.transcript_client import Transcript, TranscriptClient
+from ai.stt.transcript_client import SessionTranscribed, Transcript, TranscriptClient
 
 LINE = Transcript(session_id=12, speaker_id=3, text="안녕하세요", start_ms=1000, end_ms=2500)
 
@@ -72,3 +72,23 @@ async def test_drops_rejected_line_and_keeps_going():
     bad = Transcript(session_id=12, speaker_id=3, text="bad", start_ms=0, end_ms=1)
     await send_all(make_client(handler), bad, LINE)
     assert texts == ["bad", "안녕하세요"]
+
+
+async def test_complete_notice_is_sent_after_the_lines_before_it():
+    paths = []
+
+    def handler(request):
+        paths.append(request.url.path)
+        return httpx.Response(201)
+
+    client = make_client(handler)
+    client.start()
+    client.enqueue(LINE)
+    await client.complete(12)
+    await client.drain()
+    await client.stop()
+    assert paths == ["/internal/transcripts", "/internal/transcripts/complete"]
+
+
+def test_complete_notice_body():
+    assert SessionTranscribed(12).to_json() == {"sessionId": 12}

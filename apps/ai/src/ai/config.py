@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     stt_listen_ip: str = "127.0.0.1"  # 백엔드가 다른 컴퓨터면 이 컴퓨터의 IP
     stt_port_base: int = 5004
     stt_port_count: int = 50
+    # 통화 중 녹음 파일을 잠깐 두는 곳 (인식이 끝나면 바로 삭제, 서버 재시작 때 남은 것도 삭제)
+    stt_audio_dir: str = "/tmp/carpuling-stt"
 
     # 하차 후 분석 (요약 · 체크리스트 · 발화 구체도)
     analysis_fake: bool = False  # True 면 Jev · Mi:dm 없이 가짜 결과 (GPU · API 키 없이 개발할 때)

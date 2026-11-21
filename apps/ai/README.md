@@ -1,6 +1,6 @@
 # apps/ai — AI 서비스 (Python · FastAPI)
 
-STT Worker(faster-whisper) · 요약 · 체크리스트(LangGraph + 로컬 Mi:dm 2.0) · 발화 구체도 채점(Jev).
+하차 후 STT(faster-whisper) · 요약 · 체크리스트(LangGraph + 로컬 Mi:dm 2.0) · 발화 구체도 채점(Jev).
 백엔드와 주고받는 스펙은 `docs/api-contract.md` 2 · 3번을 따릅니다.
 
 ## 실행 방법
@@ -25,21 +25,24 @@ uv run uvicorn ai.main:app --port 8000
 |---|---|---|
 | `GET /health` | - | 서버 상태 · 사용 중인 STT 모델 |
 | `POST /v1/stt/streams` | 백엔드 (운행 시작 · 마이크 켬) | 목소리 하나를 받을 UDP 포트를 열고 `201 { streamId, ip, port }` |
-| `DELETE /v1/stt/streams/{streamId}` | 백엔드 (하차 · 마이크 끔) | 바로 `204`. 마지막 문장 처리 · 전송은 뒤에서 마무리 (없는 스트림은 `404`) |
-| `POST /v1/analyze/participant` | 백엔드 (하차 10초 뒤) | 요약 · 핵심 포인트 · 체크리스트 · 구체도. 실패하면 `503` (백엔드가 재시도) |
-| `WS /stt/ws` | 테스트용 | 16kHz PCM을 보내면 자막 JSON을 돌려줌 |
+| `DELETE /v1/stt/streams/{streamId}` | 백엔드 (하차 · 마이크 끔) | 바로 `204`. 녹음 파일 인식 · 전송은 뒤에서 (없는 스트림은 `404`) |
+| `POST /v1/analyze/participant` | 백엔드 (인식 완료 알림을 받은 뒤) | 요약 · 핵심 포인트 · 체크리스트 · 구체도. 실패하면 `503` (백엔드가 재시도) |
 
-## 실시간 자막 흐름
+## 녹음 → 하차 후 인식 흐름 (실시간 자막 없음)
 
 ```
-백엔드 mediasoup ──RTP(Opus)──> 포트(5004, 5006 …) ──> FFmpeg ──16kHz PCM──> VAD + Whisper
-                                                                              │
-          백엔드 POST /internal/transcripts  <── TranscriptClient  <── 끝난 문장
+통화 중:  백엔드 mediasoup ──RTP(Opus)──> 포트(5004, 5006 …) ──> FFmpeg ──16kHz PCM──> 파일 (STT_AUDIO_DIR)
+닫힌 뒤:  파일 ──> Whisper(VAD) 통째 인식 ──> POST /internal/transcripts (문장마다) ──> 파일 삭제
+세션의 모든 목소리 인식이 끝나면 ──> POST /internal/transcripts/complete { sessionId } ──> 백엔드가 분석 시작
 ```
 
 - 포트 하나 = 목소리 하나. 포트로 `speakerId` 를 안다
-- 문장은 `. ? !` 로 끝나거나, 무음이 오거나, 8초가 넘으면 잘라서 보낸다
+- 실시간(8초씩 끊기)보다 정확하다: 261106 녹음 CER 6.6% (실시간 파이프라인 9.1%)
+- 속도: 11.6분 녹음 12초, 44분 녹음 40초 (RTX 5070, large-v3-turbo). GPU 는 한 번에 파일 하나씩
 - `startMs` · `endMs` 는 운행 시작(`sessionStartedAt`) 기준
+- 완료 알림은 같은 대기열로 보내서, 항상 그 세션의 문장들이 다 도착한 뒤에 간다
+- 운행 중 모두 잠깐 나가도 완료 알림이 갈 수 있다 → 백엔드는 운행이 끝난 세션만 분석
+- 녹음 파일은 인식 직후 삭제, 서버가 비정상 종료돼 남은 파일은 다음 시작 때 삭제
 - 백엔드가 꺼져 있으면 대기열에 두고 다시 보낸다 (4xx 는 버림)
 
 ## 하차 후 분석 흐름
@@ -61,7 +64,7 @@ uv run uvicorn ai.main:app --port 8000
 터미널 3개에서:
 
 ```bash
-# 1) 가짜 백엔드 — 받은 문장을 화면에 찍음
+# 1) 가짜 백엔드 — 받은 문장 · 완료 알림을 화면에 찍음
 uv run uvicorn eval.fake_backend:app --port 3999
 
 # 2) AI 서버
@@ -74,6 +77,7 @@ curl -X POST localhost:8000/v1/stt/streams -H 'x-internal-key: change-me-interna
        "rtp":{"codec":"opus","clockRate":48000,"channels":2,"payloadType":100,"ssrc":1234}}'
 eval/fake_sfu.sh 내음성.m4a 5004
 curl -X DELETE localhost:8000/v1/stt/streams/1-3-5004 -H 'x-internal-key: change-me-internal'
+# → 몇 초 뒤 1) 에 문장들과 "세션 1 인식 완료" 가 찍힘
 ```
 
 실제 백엔드와 붙일 때는 백엔드 `.env` 에 `AI_MOCK=false`, `AI_BASE_URL=http://localhost:8000`.
@@ -104,12 +108,12 @@ src/ai/
 │   ├── judge.py            Jev 판정기 + 테스트용 가짜
 │   └── summarizer.py       Mi:dm 요약기 + 테스트용 가짜
 └── stt/
-    ├── engine.py           faster-whisper + WhisperLiveKit 엔진
+    ├── engine.py           faster-whisper 모델
     ├── filters.py          환각(무음 구간 가짜 문장) 필터
     ├── rtp.py              포트 배정 · SDP
-    ├── streams.py          포트별 FFmpeg → STT → 전송
-    ├── segments.py         끝난 문장 골라내기
-    └── transcript_client.py  백엔드로 전송 + 재전송
+    ├── streams.py          포트별 FFmpeg → 녹음 파일, 세션별 인식 완료 추적
+    ├── transcriber.py      녹음 파일 통째 인식 → 문장 전송 → 파일 삭제
+    └── transcript_client.py  문장 · 완료 알림을 백엔드로 전송 + 재전송
 tests/                      pytest
 eval/                       STT 평가 · 가짜 SFU · 가짜 백엔드 (녹음 파일은 개인 음성이라 Git에 올리지 않음)
 ```
