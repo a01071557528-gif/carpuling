@@ -6,6 +6,7 @@ import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from "
 import { UserRole } from "@carpuling/shared";
 import { loadAuth } from "@/lib/auth";
 import PublicSessionList from "@/components/PublicSessionList";
+import Logo from "@/components/Logo";
 
 /*
  * S-00 홈 (멘토 · 멘티 공용) — 목업. 멘티 화면의 "지금 탈 수 있는 택시"(PublicSessionList)만 실제 API 연동.
@@ -139,7 +140,7 @@ function Header({
     <header className="border-b border-[#E7E5E0] bg-white">
       <div className="mx-auto flex max-w-[1240px] flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3 sm:px-6">
         <Link href="/home" className="flex items-center gap-2.5">
-          <span className="block h-[22px] w-[30px] rounded-[5px] bg-taxi" aria-hidden />
+          <Logo height={26} />
           <span className="text-[17px] font-black tracking-tight">카풀링 멘토링</span>
         </Link>
         <nav aria-label="주요 메뉴" className="order-last flex w-full flex-wrap gap-6 text-[15px] md:order-none md:w-auto">

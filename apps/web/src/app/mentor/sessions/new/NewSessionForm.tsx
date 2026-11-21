@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { SessionStatus, SessionType, UserRole } from "@carpuling/shared";
 import { loadAuth } from "@/lib/auth";
 import { createSession, getSession, type Session } from "@/lib/sessions";
+import Logo from "@/components/Logo";
 
 const TYPE_OPTIONS = [
   { value: SessionType.ONE_ON_ONE, label: "1:1 멘토링", sub: "개인 택시 · 화상 + AI 영수증" },
@@ -249,7 +250,7 @@ export default function NewSessionForm() {
         <IssuedPanel session={session} joinedCount={joinedCount} />
       ) : (
         <aside className="flex min-h-[320px] flex-col items-center justify-center rounded-3xl bg-ink px-8 text-center text-white/60 lg:min-h-[600px]">
-          <span className="block h-12 w-[72px] rounded-xl border-4 border-white/30 bg-taxi/30" aria-hidden />
+          <Logo height={44} onDark dimmed />
           <p className="mt-6 text-[15px] leading-relaxed">
             운행 정보를 입력하고
             <br />

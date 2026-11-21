@@ -1,4 +1,5 @@
 import Link from "next/link";
+import Logo from "@/components/Logo";
 
 const MENTOR_NAV = [
   { key: "home", href: "/home", label: "홈" },
@@ -28,7 +29,7 @@ export default function AppHeader({
     <header className="flex h-16 print:hidden shrink-0 items-center justify-between border-b border-line bg-white px-4 sm:px-7">
       <div className="flex items-center gap-6 sm:gap-9">
         <Link href="/home" className="flex items-center gap-2.5">
-          <span className="block h-[18px] w-7 rounded-[4px] border-2 border-ink bg-taxi" aria-hidden />
+          <Logo height={26} />
           <span className="hidden text-lg font-extrabold tracking-tight sm:inline">카풀링 멘토링</span>
         </Link>
         {nav && (

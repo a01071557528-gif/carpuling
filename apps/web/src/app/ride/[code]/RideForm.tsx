@@ -6,6 +6,7 @@ import { READINESS_LABELS, SessionStatus, SessionType } from "@carpuling/shared"
 import { ApiError } from "@/lib/api";
 import { loadAuth } from "@/lib/auth";
 import { getSessionByCode, joinSession, saveParticipantId, type InviteSession } from "@/lib/sessions";
+import Logo from "@/components/Logo";
 
 const MIN_DESTINATION = 10;
 const READINESS_LEVELS = [1, 2, 3, 4, 5];
@@ -76,7 +77,7 @@ export default function RideForm({ code }: { code: string }) {
   if (loadError) {
     return (
       <div className="mx-auto mt-16 max-w-md rounded-3xl bg-ink px-8 py-12 text-center text-white">
-        <span className="mx-auto block h-12 w-[72px] rounded-xl border-4 border-white/30 bg-taxi/30" aria-hidden />
+        <Logo height={44} onDark dimmed />
         <p className="mt-6 text-lg font-bold">택시를 찾을 수 없어요</p>
         <p className="mt-2 text-[15px] text-white/70">{loadError}</p>
       </div>
