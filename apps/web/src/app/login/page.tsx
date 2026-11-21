@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import AppHeader from "@/components/AppHeader";
 import LoginForm from "./LoginForm";
+import Logo from "@/components/Logo";
 
 export const metadata: Metadata = { title: "로그인 · 카풀링 멘토링" };
 
@@ -12,7 +13,7 @@ export default function LoginPage() {
       <main className="grid flex-1 md:grid-cols-2">
         {/* 왼쪽: 브랜드 소개 */}
         <section className="flex flex-col bg-ink px-6 py-12 text-white sm:px-16 md:pt-20">
-          <span className="block h-16 w-24 rounded-xl border-4 border-white bg-taxi" aria-hidden />
+          <Logo height={64} onDark className="self-start" />
           <h1 className="mt-14 text-3xl font-extrabold leading-snug tracking-tight sm:text-[2.6rem] sm:leading-[1.35]">
             목적지까지
             <br />

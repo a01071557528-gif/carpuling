@@ -23,6 +23,7 @@ import { endSession, getSession, loadParticipantId, startSession, type Session }
 import { getChatHistory } from "@/lib/chat";
 import { EngagementTracker } from "@/lib/engagement";
 import { ask, connectSocket, exceptionText } from "@/lib/socket";
+import Logo from "@/components/Logo";
 
 type Role = "MENTOR" | "MENTEE";
 type Phase = "connecting" | "ready" | "ended" | "error";
@@ -457,7 +458,7 @@ export default function LiveRoom({ sessionId }: { sessionId: number }) {
       {/* 상단: 제목 · 상태 · 미터기 */}
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-7">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="block h-[18px] w-7 shrink-0 rounded-[4px] border-2 border-white bg-taxi" aria-hidden />
+          <Logo height={22} onDark />
           <div className="min-w-0">
             <p className="truncate text-base font-bold sm:text-lg">{session?.title ?? "세션방"}</p>
             <p className="text-xs text-white/60">
@@ -902,7 +903,7 @@ function CenterCard({ title, body, children }: { title: string; body: string; ch
   return (
     <div className="flex min-h-screen items-center justify-center bg-white px-4">
       <div className="w-full max-w-md rounded-3xl bg-ink px-8 py-12 text-center text-white">
-        <span className="mx-auto block h-12 w-[72px] rounded-xl border-4 border-white/30 bg-taxi/30" aria-hidden />
+        <Logo height={44} onDark dimmed />
         <p className="mt-6 text-lg font-bold">{title}</p>
         <p className="mt-2 text-[15px] text-white/70">{body}</p>
         {children}
