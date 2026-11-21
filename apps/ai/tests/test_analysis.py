@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from ai.analysis.judge import JEV_URL, FakeJudge, JevJudge, JudgeError
+from ai.analysis.judge import JEV_URL, FakeJudge, JevJudge, JudgeError, Verdict
 from ai.analysis.preprocess import Turn, clean, find_questions, to_turns
 from ai.analysis.privacy import mask
 from ai.analysis.rubric import ITEMS, TOTAL_WEIGHT
@@ -95,8 +95,8 @@ async def test_question_item_averages_per_question():
     class PerQuestionJudge(FakeJudge):
         async def judge(self, state, checks, rules):
             if "4a" in checks:
-                return next(probs)
-            return {k: 0.0 for k in checks}
+                return Verdict(next(probs), self.model)
+            return Verdict({k: 0.0 for k in checks}, self.model)
 
     result = await score_specificity(turns_with("DB에 둘까요 Redis에 둘까요?", "면접은 어때요?", "알겠습니다"), ME, PerQuestionJudge())
     question = next(i for i in result.items if i.key == "question")
@@ -139,8 +139,8 @@ async def test_jev_sends_noul_questions_and_reads_probabilities():
         return httpx.Response(200, json={"model": "jev-1.14.0", "answers": {
             "1a": {"type": "noul", "noul": 0.8}, "1b": {"type": "noul", "noul": 0.1}}, "usage": {}})
 
-    probs = await jev(handler).judge("MENTEE: 안녕", {"1a": "states position", "1b": "names project"}, "RULES")
-    assert probs == {"1a": 0.8, "1b": 0.1}
+    verdict = await jev(handler).judge("MENTEE: 안녕", {"1a": "states position", "1b": "names project"}, "RULES")
+    assert verdict.probs == {"1a": 0.8, "1b": 0.1} and verdict.model == "jev-1.14.0"
     assert seen["url"] == JEV_URL and seen["auth"] == "Bearer k"
     assert seen["body"]["model"] == "jev-1.14.0"
     assert seen["body"]["questions"]["1a"]["type"] == "noul"
@@ -149,7 +149,7 @@ async def test_jev_sends_noul_questions_and_reads_probabilities():
 
 async def test_jev_retries_on_429_then_succeeds():
     responses = iter([httpx.Response(429), httpx.Response(200, json={"model": "jev-1.14.0", "answers": {"x": {"noul": 1.0}}})])
-    assert await jev(lambda r: next(responses)).judge("s", {"x": "q"}, "") == {"x": 1.0}
+    assert (await jev(lambda r: next(responses)).judge("s", {"x": "q"}, "")).probs == {"x": 1.0}
 
 
 async def test_jev_raises_on_client_error_without_retry():
@@ -181,3 +181,19 @@ def test_parse_summary_from_code_block():
 def test_parse_summary_rejects_bad_output(raw):
     with pytest.raises(SummaryError):
         parse_summary(raw)
+
+
+async def test_jev_reports_the_model_that_actually_answered():
+    ok = httpx.Response(200, json={"model": "jev-1.15.0", "answers": {"x": {"noul": 1.0}}})
+    assert (await jev(lambda r: ok).judge("s", {"x": "q"}, "")).model == "jev-1.15.0"
+
+
+async def test_specificity_records_answered_model_not_requested():
+    class NewerJudge(FakeJudge):
+        model = "jev-1.14.0"
+
+        async def judge(self, state, checks, rules):
+            return Verdict({k: 0.9 for k in checks}, "jev-1.15.0")
+
+    result = await score_specificity(turns_with("가나다", "라마바", "사아자"), ME, NewerJudge())
+    assert result.judge_model == "jev-1.15.0"
