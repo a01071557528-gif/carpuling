@@ -6,7 +6,7 @@
 import asyncio
 from dataclasses import dataclass, field
 
-from ai.analysis.judge import Judge
+from ai.analysis.judge import Judge, Verdict
 from ai.analysis.preprocess import Turn, find_questions, mentee_turns, render
 from ai.analysis.rubric import COMMON_RULES, ITEMS, RUBRIC_VERSION, Item
 
@@ -31,7 +31,7 @@ class SpecificityResult:
     items: list[ItemResult]
     uncertain: int  # 애매한 판정 개수
     rubric_version: str = RUBRIC_VERSION
-    judge_model: str = ""
+    judge_model: str = ""  # 실제로 답한 모델. 한 세션에서 여러 모델이 답하면 '+' 로 이음
 
 
 def level_of(probs: dict[str, float]) -> int:
@@ -58,9 +58,13 @@ async def score_specificity(turns: list[Turn], mentee_id: int, judge: Judge) -> 
     gate = asyncio.Semaphore(MAX_PARALLEL)
     mentee_text = render(turns, mentee_id, with_mentor=False)
 
+    answered: set[str] = set()
+
     async def ask(state: str, item: Item) -> dict[str, float]:
         async with gate:
-            return await judge.judge(state, {c.key: c.instruction for c in item.checks}, COMMON_RULES)
+            verdict: Verdict = await judge.judge(state, {c.key: c.instruction for c in item.checks}, COMMON_RULES)
+        answered.add(verdict.model)
+        return verdict.probs
 
     async def run_item(item: Item) -> tuple[ItemResult, int]:
         if item.per_question:
@@ -83,5 +87,5 @@ async def score_specificity(turns: list[Turn], mentee_id: int, judge: Judge) -> 
         scorable=True,
         items=items,
         uncertain=sum(u for _, u in results),
-        judge_model=judge.model,
+        judge_model="+".join(sorted(answered)) or judge.model,
     )

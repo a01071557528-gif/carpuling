@@ -6,6 +6,7 @@ FakeJudge : 테스트 · API 키 없을 때. 정해 둔 확률을 돌려준다.
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from typing import Protocol
 
 import httpx
@@ -20,11 +21,17 @@ class JudgeError(Exception):
     pass
 
 
-class Judge(Protocol):
-    model: str
+@dataclass(frozen=True)
+class Verdict:
+    probs: dict[str, float]  # 체크 키 → 예일 확률
+    model: str  # 실제로 답한 모델 (요청한 모델과 다를 수 있음)
 
-    async def judge(self, state: str, checks: dict[str, str], rules: str) -> dict[str, float]:
-        """checks = {체크 키: 영어 판정 문장} → {체크 키: 예일 확률}"""
+
+class Judge(Protocol):
+    model: str  # 요청할 모델
+
+    async def judge(self, state: str, checks: dict[str, str], rules: str) -> Verdict:
+        """checks = {체크 키: 영어 판정 문장} → 체크마다 예일 확률 + 답한 모델"""
         ...
 
 
@@ -35,7 +42,7 @@ class JevJudge:
         self.model = model  # 버전 고정 (예: jev-1.14.0). 실제로 답한 버전은 응답의 model 로 확인
         self._retry_delays = retry_delays
 
-    async def judge(self, state: str, checks: dict[str, str], rules: str) -> dict[str, float]:
+    async def judge(self, state: str, checks: dict[str, str], rules: str) -> Verdict:
         body = {
             "model": self.model,
             "state": state,
@@ -53,9 +60,10 @@ class JevJudge:
             else:
                 if res.is_success:
                     data = res.json()
-                    if data.get("model") != self.model:
-                        logger.warning("Jev 가 요청과 다른 모델로 답함: %s", data.get("model"))
-                    return {key: float(data["answers"][key]["noul"]) for key in checks}
+                    answered = data.get("model") or self.model
+                    if answered != self.model:
+                        logger.warning("Jev 가 요청(%s)과 다른 모델로 답함: %s", self.model, answered)
+                    return Verdict({key: float(data["answers"][key]["noul"]) for key in checks}, answered)
                 if res.status_code not in RETRY_STATUS or attempt == len(self._retry_delays):
                     raise JudgeError(f"Jev 오류 {res.status_code}: {res.text[:300]}")
             await asyncio.sleep(self._retry_delays[attempt])
@@ -72,6 +80,6 @@ class FakeJudge:
         self.overrides = overrides or {}
         self.calls: list[tuple[str, dict[str, str]]] = []
 
-    async def judge(self, state: str, checks: dict[str, str], rules: str) -> dict[str, float]:
+    async def judge(self, state: str, checks: dict[str, str], rules: str) -> Verdict:
         self.calls.append((state, checks))
-        return {key: self.overrides.get(key, self.default) for key in checks}
+        return Verdict({key: self.overrides.get(key, self.default) for key in checks}, self.model)
