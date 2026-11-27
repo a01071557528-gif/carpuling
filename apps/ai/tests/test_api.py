@@ -84,7 +84,7 @@ def test_close_unknown_stream_is_404(client):
     assert client.delete("/v1/stt/streams/unknown", headers=KEY).status_code == 404
 
 
-def test_analyze_too_short_session_scores_zero(client):
+def test_analyze_too_short_session_is_null_not_zero(client):
     body = {
         "sessionId": 12, "participantId": 40, "menteeId": 3,
         "destination": "백엔드 신입 포트폴리오 방향", "readinessLevel": 2,
@@ -94,7 +94,10 @@ def test_analyze_too_short_session_scores_zero(client):
     }
     res = client.post("/v1/analyze/participant", json=body, headers=KEY)
     assert res.status_code == 200
-    assert res.json()["specificityScore"] == 0  # 멘티 턴이 3개 미만 → 채점 불가
+    data = res.json()
+    assert data["specificityScore"] is None  # 멘티 턴이 3개 미만 → 채점 불가 (0점과 구분)
+    assert data["specificityItems"] == []
+    assert data["rubricVersion"] == "2.1" and data["judgeModel"] == "fake-judge"  # 채점 불가여도 버전은 채움
 
 
 ANALYZE_BODY = {
@@ -114,11 +117,16 @@ def test_analyze_full_flow_with_fakes(client):
     res = client.post("/v1/analyze/participant", json=ANALYZE_BODY, headers=KEY)
     assert res.status_code == 200
     data = res.json()
-    assert set(data) == {"summary", "keyPoints", "shortTermChecklist", "longTermChecklist", "specificityScore"}
+    assert set(data) == {"summary", "keyPoints", "shortTermChecklist", "longTermChecklist", "specificityScore",
+                         "rubricVersion", "judgeModel", "specificityItems", "uncertainCount"}
     assert 3 <= len(data["keyPoints"]) <= 5
     assert 2 <= len(data["shortTermChecklist"]) <= 4
     assert 0 <= len(data["longTermChecklist"]) <= 3
     assert data["specificityScore"] == 100  # 모든 체크 0.9 → 전부 참
+    assert data["rubricVersion"] == "2.1" and data["judgeModel"] == "fake-judge"
+    assert [i["key"] for i in data["specificityItems"]] == ["situation", "goal", "attempt", "question", "follow_up"]
+    assert data["specificityItems"][0] == {"key": "situation", "level": 4, "weight": 25}
+    assert data["uncertainCount"] == 0
 
 
 class FailingJudge(FakeJudge):

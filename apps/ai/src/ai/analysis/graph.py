@@ -15,7 +15,7 @@ from ai.analysis.preprocess import Turn, to_turns
 from ai.analysis.privacy import mask
 from ai.analysis.specificity import SpecificityResult, score_specificity
 from ai.analysis.summarizer import Summarizer, Summary
-from ai.schemas import AnalyzeParticipantRequest, AnalyzeParticipantResponse, TranscriptLine
+from ai.schemas import AnalyzeParticipantRequest, AnalyzeParticipantResponse, SpecificityItemOut, TranscriptLine
 
 logger = logging.getLogger(__name__)
 
@@ -74,5 +74,10 @@ class Analyzer:
             key_points=summary.key_points,
             short_term_checklist=summary.short_term,
             long_term_checklist=summary.long_term,
-            specificity_score=spec.score,
+            # 채점 불가를 0점으로 보내면 백엔드가 진짜 0점과 구분하지 못해 성장 계산이 틀어진다
+            specificity_score=spec.score if spec.scorable else None,
+            rubric_version=spec.rubric_version,
+            judge_model=spec.judge_model,
+            specificity_items=[SpecificityItemOut(key=i.key, level=i.level, weight=i.weight) for i in spec.items],
+            uncertain_count=spec.uncertain,
         )

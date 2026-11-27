@@ -55,7 +55,10 @@ uv run uvicorn ai.main:app --port 8000
 
 - 루브릭(체크 문장 · 배점 · 버전)은 `analysis/rubric.py` 한 곳에. 바꾸면 `RUBRIC_VERSION` 을 올린다
 - 체크 문장은 영어, 멘티 발화는 한국어 원문 그대로 넣는다
-- 멘티 턴이 3개 미만이면 채점하지 않고 0점 (팀과 처리 방식 논의 중)
+- 멘티 턴이 3개 미만이면 채점하지 않고 `specificityScore: null` (0점과 구분)
+- 응답에 `rubricVersion` · `judgeModel`(실제로 답한 모델) · `specificityItems`(항목별 레벨) · `uncertainCount` 를 함께 보낸다. 버전이 다르면 백엔드가 성장 비교를 하지 않는다
+- 측정 오차: `uv run python eval/measure_mdc.py` — 같은 내용을 표현만 바꾼 가상 대화 30개(`eval/mdc_dialogs.jsonl`)를 3번씩 채점해 SEM · MDC 를 낸다. 루브릭 · 모델 버전이 바뀌면 다시 잰다
+  - 2026-11-21 측정 (루브릭 2.1 · jev-1.14.0, 대화 10개 × 버전 3개 × 3회): SEM 2.63점 · MDC95 7.3점 (95% 범위 4.8~9.9) → **팀 결정 MDC = 8점** (백엔드 `SPECIFICITY_MDC`)
 - `JEV_MODEL` 은 버전 고정 (`jev-1.14.0`). 바꾸면 이전 세션과 점수 비교가 안 된다
 - GPU 메모리: Whisper 약 1GB + Mi:dm 약 4.6GB
 

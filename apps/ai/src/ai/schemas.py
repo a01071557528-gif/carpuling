@@ -57,6 +57,12 @@ class AnalyzeParticipantRequest(CamelModel):
     transcript: list[TranscriptLine]
 
 
+class SpecificityItemOut(CamelModel):
+    key: str  # situation | goal | attempt | question | follow_up
+    level: float | None  # 0~4 (질문은 질문별 평균이라 소수), None = N/A
+    weight: float
+
+
 class AnalyzeParticipantResponse(CamelModel):
     summary: str
     key_points: list[str] = Field(min_length=3, max_length=5)
@@ -65,4 +71,9 @@ class AnalyzeParticipantResponse(CamelModel):
     #   장기: 1주일 뒤에도 이어 갈 선택 항목 → 해낸 만큼 가산점 (안 해도 감점 없음)
     short_term_checklist: list[str] = Field(min_length=2, max_length=4)
     long_term_checklist: list[str] = Field(default_factory=list, max_length=3)
-    specificity_score: float = Field(ge=0, le=100)
+    specificity_score: float | None = Field(default=None, ge=0, le=100)  # None = 채점 불가 (멘티 3턴 미만)
+    # 두 세션의 버전이 다르면 백엔드가 성장 비교를 하지 않는다 (채점 불가여도 채워 보냄)
+    rubric_version: str
+    judge_model: str
+    specificity_items: list[SpecificityItemOut] = []  # 점수의 이유 (영수증 · 운행리포트 표시). 채점 불가면 []
+    uncertain_count: int = 0  # 확률이 0.35~0.65 인 애매한 판정 수
