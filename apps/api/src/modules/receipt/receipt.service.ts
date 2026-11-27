@@ -166,7 +166,11 @@ export class ReceiptService {
             ),
           }),
         );
-        await em.update(SessionParticipant, { id: p.id }, { specificityScore: result.specificityScore });
+        await em.update(
+          SessionParticipant,
+          { id: p.id },
+          { specificityScore: result.specificityScore, rubricVersion: result.rubricVersion?.slice(0, 20) ?? null },
+        );
         return saved;
       });
 

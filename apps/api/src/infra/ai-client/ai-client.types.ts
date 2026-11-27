@@ -32,8 +32,16 @@ export interface AnalyzeParticipantResponse {
   longTermChecklist?: string[];
   /** 예전 형식 (단기 · 장기 구분 없음). 이걸로 오면 전부 단기로 처리 */
   checklist?: string[];
-  /** 멘티 발화 구체도 0 ~ 100 */
+  /** 멘티 발화 구체도 0 ~ 100 (null = 채점 불가: 멘티 발화가 너무 적음) */
   specificityScore: number | null;
+  /** 구체도 채점 기준 버전 — 다르면 성장 비교를 하지 않음 */
+  rubricVersion?: string;
+  /** 실제로 채점한 모델 */
+  judgeModel?: string;
+  /** 항목별 레벨 (점수의 이유) */
+  specificityItems?: { key: string; level: number | null; weight: number }[];
+  /** 확률이 애매(0.35~0.65)했던 판정 수 */
+  uncertainCount?: number;
 }
 
 // ───────── STT 분기 (화상 통화 오디오 → AI) ─────────

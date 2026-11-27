@@ -24,6 +24,7 @@ import {
   checklistToScore,
   cumulativeScore,
   growthToScore,
+  SPECIFICITY_MDC,
   imputeChecklistScore,
   round2,
   surveyToScore,
@@ -45,6 +46,8 @@ export class QualityService {
   private readonly logger = new Logger(QualityService.name);
   /** 체크리스트 기간의 "하루" 길이 (.env CHECKLIST_DAY_MINUTES, 기본 1440분) */
   private readonly dayMs: number;
+  /** 발화 구체도 최소 탐지 변화량 (.env SPECIFICITY_MDC, 기본 8점) */
+  private readonly specificityMdc: number;
 
   constructor(
     @InjectRepository(QualityReport) private readonly reports: Repository<QualityReport>,
@@ -57,6 +60,7 @@ export class QualityService {
     config: ConfigService,
   ) {
     this.dayMs = Number(config.get('CHECKLIST_DAY_MINUTES') ?? 1440) * 60 * 1000;
+    this.specificityMdc = Number(config.get('SPECIFICITY_MDC') ?? SPECIFICITY_MDC);
   }
 
   @OnEvent(DomainEvent.SurveySubmitted)
@@ -223,6 +227,8 @@ export class QualityService {
   /**
    * 1-10 성장 판단: 이 탑승(현재)의 구체도를 같은 멘티의 직전 탑승과 비교해
    * 직전 탑승의 멘토 리포트에 growth_score 를 반영합니다.
+   *  - 두 탑승의 채점 기준(루브릭 버전)이 다르면 점수 눈금이 달라 비교하지 않음
+   *  - 변화량이 MDC(8점) 보다 작으면 측정 오차로 보고 "변화 없음(50점)"
    */
   async applyGrowth(participantId: number) {
     const current = await this.participants.findOneByOrFail({ id: participantId });
@@ -239,17 +245,28 @@ export class QualityService {
     });
     if (!previous || previous.specificityScore == null) return; // 첫 탑승이면 비교 대상 없음
 
+    // 채점 기준이 바뀐 뒤의 점수끼리는 비교하지 않음 (버전 기록이 없는 예전 데이터는 그대로 비교)
+    if (current.rubricVersion && previous.rubricVersion && current.rubricVersion !== previous.rubricVersion) {
+      this.logger.log(
+        `성장 비교 건너뜀: mentee ${current.menteeId} 루브릭 버전 ${previous.rubricVersion} → ${current.rubricVersion}`,
+      );
+      return;
+    }
+
     const prevReport = await this.reports.findOne({ where: { sessionId: previous.sessionId } });
     if (!prevReport) return; // 직전 세션에 설문이 없어 리포트가 없는 경우
 
-    const score = growthToScore(current.specificityScore - previous.specificityScore);
+    // numeric 컬럼은 문자열로 읽힐 수 있어 Number() 로 바꿔서 뺌
+    const delta = round2(Number(current.specificityScore) - Number(previous.specificityScore));
+    const score = growthToScore(delta, this.specificityMdc);
     // 1:N 에서 여러 멘티가 각각 다음 탑승을 하면 평균으로 누적 (임시)
     // numeric 컬럼은 문자열로 읽히므로 Number() 로 바꿔서 더함 ("60.00" + 55 = "60.0055" 방지)
     prevReport.growthScore =
       prevReport.growthScore == null ? score : round2((Number(prevReport.growthScore) + score) / 2);
     await this.saveWithTotal(prevReport);
     this.logger.log(
-      `성장 반영: mentee ${current.menteeId} 구체도 ${previous.specificityScore} → ${current.specificityScore}, ` +
+      `성장 반영: mentee ${current.menteeId} 구체도 ${previous.specificityScore} → ${current.specificityScore} ` +
+        `(변화 ${delta}, MDC ${this.specificityMdc}${Math.abs(delta) < this.specificityMdc ? ' 미만 → 변화 없음' : ''}), ` +
         `mentor ${prevReport.mentorId} growth=${prevReport.growthScore}`,
     );
   }

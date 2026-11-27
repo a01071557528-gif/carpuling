@@ -126,10 +126,20 @@ export function checklistToScore(c: ChecklistCounts): number | null {
 }
 
 /**
- * 발화 구체도 변화량(다음 - 이번) → 성장 점수 0~100
- * 50 = 변화 없음, 구체도가 1점 오를 때마다 +2 (팀 확인 필요: 변화 없음을 50 으로 볼지)
+ * 발화 구체도 최소 탐지 변화량 (MDC95)
+ * AI 팀 측정(2026-11-21, 루브릭 2.1 · jev-1.14.0): SEM 2.63점 → MDC95 7.3점 → 팀 결정 8점
+ * 같은 내용을 다시 채점해도 이 정도는 흔들리므로, 이보다 작은 변화는 "진짜 성장"으로 보지 않음
+ * (.env SPECIFICITY_MDC 로 바꿀 수 있음 · 루브릭이나 판정 모델이 바뀌면 AI 팀이 다시 잼)
  */
-export function growthToScore(delta: number): number {
+export const SPECIFICITY_MDC = 8;
+
+/**
+ * 발화 구체도 변화량(다음 - 이번) → 성장 점수 0~100
+ *   |변화량| < MDC(8점) → 측정 오차 범위 → 50점(변화 없음)
+ *   그 이상              → 50 + 변화량 × 2   (예: +12점 → 74점, -10점 → 30점)
+ */
+export function growthToScore(delta: number, mdc: number = SPECIFICITY_MDC): number {
+  if (Math.abs(delta) < mdc) return 50;
   return round2(Math.min(100, Math.max(0, 50 + delta * 2)));
 }
 

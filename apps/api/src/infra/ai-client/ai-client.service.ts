@@ -99,6 +99,7 @@ export class AiClientService {
       shortTermChecklist: ['포트폴리오 프로젝트 1개 README 정리하기', '관심 기업 3곳 채용공고 분석하기', '모의 면접 1회 진행하기'],
       longTermChecklist: ['매주 알고리즘 문제 5개씩 풀기', '한 달 안에 사이드 프로젝트 배포하기'],
       specificityScore: Math.min(100, Math.round(avgLen * 2)),
+      rubricVersion: 'mock', // 가짜 점수와 실제 AI 점수는 서로 비교하지 않게
     };
   }
 }
