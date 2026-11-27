@@ -1,6 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
+import { MDC } from '../../common/mdc';
 import { Jobs, Queues } from '../../infra/queue/queue.constants';
 import { ReceiptService } from './receipt.service';
 
@@ -14,6 +15,11 @@ export class ReceiptProcessor extends WorkerHost {
   }
 
   async process(job: Job<{ sessionId: number }>) {
+    // MDC: 큐 작업도 HTTP 요청처럼 메모장을 열어서 로그에 jobId · sessionId 가 붙게 함
+    return MDC.run({ jobId: job.id, job: job.name, sessionId: job.data.sessionId }, () => this.handle(job));
+  }
+
+  private async handle(job: Job<{ sessionId: number }>) {
     switch (job.name) {
       case Jobs.SUMMARIZE_SESSION:
         return this.receipts.issueForSession(job.data.sessionId);

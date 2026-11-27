@@ -10,11 +10,11 @@
  *                   ├─> EngagementService.flush()
  *                   └─> RoomGateway (세션방 정리)
  *   transcripts.completed ──> ReceiptService (요약 작업 바로 시작)  ← AI 가 하차 후 녹음 인식을 끝냈을 때
- *   receipt.created ──> ReminderScheduler (D+14 알림)   (FR-13)
+ *   receipt.created ──> ReminderScheduler (실행 체크리스트: 7일간 하루 1번 알림)   (FR-13)
  *   specificity.scored > QualityService.applyGrowth()   (성장 판단)
  *   survey.submitted ─┬> ReceiptService.unlock()        (FR-11)
  *                     └> QualityService.calcSession()   (FR-12)
- *   checklist.submitted > QualityService.applyChecklist() (FR-14)
+ *   checklist.submitted > QualityService.applyChecklist() (FR-14) ← 항목을 누를 때마다 발행 (즉시 반영)
  */
 
 /*이벤트 이름 목록 */
@@ -57,6 +57,7 @@ export interface ReceiptCreatedEvent {
   receiptId: number;
   participantId: number;
   menteeId: number;
+  /** 체크리스트가 열린 시각 (= 영수증 발급). 여기서부터 7일 */
   checkDueAt: Date;
 }
 
@@ -71,13 +72,13 @@ export interface SurveySubmittedEvent {
   sessionId: number;
 }
 
-//이행 체크
+//체크리스트 항목 체크 (누를 때마다)
 export interface ChecklistSubmittedEvent {
   receiptId: number;
   sessionId: number;
 }
 
-/** D+21 이행 체크 기한 만료 (미제출이면 평균으로 최종 확정) */
+/** 체크리스트 7일 기한 만료 (한 번도 체크 안 했으면 평균으로 최종 확정) */
 export interface ChecklistExpiredEvent {
   receiptId: number;
-}
+}

@@ -26,6 +26,8 @@ export const envValidationSchema = Joi.object({
   // 카카오 콘솔에 등록한 Redirect URI 와 같아야 함 (프론트 콜백 페이지 주소)
   KAKAO_REDIRECT_URI: Joi.string().uri().default('http://localhost:3001/auth/kakao/callback'),
 
-  CHECKLIST_DUE_DAYS: Joi.number().min(0).default(14),
+  // 실행 체크리스트 기간(7일)의 "하루" 길이(분). 기본 1440 = 24시간
+  // 시연할 때 1 로 두면 1분마다 알림, 7분 뒤 마감으로 빠르게 확인할 수 있음
+  CHECKLIST_DAY_MINUTES: Joi.number().min(0.1).default(1440),
   SURVEY_REMIND_HOURS: Joi.number().min(0).default(24),
 });

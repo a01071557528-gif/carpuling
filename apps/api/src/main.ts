@@ -3,15 +3,20 @@ import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { MdcLogger } from './common/mdc';
 import { RedisIoAdapter } from './infra/redis/redis-io.adapter';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  // bufferLogs: 로거 교체 전 로그도 모아 뒀다가 MdcLogger 로 출력
+  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  // MDC: 모든 로그에 {requestId=… userId=… sessionId=…} 자동으로 붙이기
+  app.useLogger(new MdcLogger());
   const config = app.get(ConfigService);
 
   const corsSetting = config.get<string>('CORS_ORIGIN') ?? '*';
   const origin = corsSetting === '*' ? true : corsSetting.split(',').map((s) => s.trim());
-  app.enableCors({ origin, credentials: true });
+  // exposedHeaders: 프론트에서 응답의 X-Request-Id 를 읽을 수 있게 (에러 신고 시 로그 추적용)
+  app.enableCors({ origin, credentials: true, exposedHeaders: ['X-Request-Id'] });
 
   // DTO 검증: 정의되지 않은 필드는 거부, 타입 자동 변환
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));

@@ -11,7 +11,7 @@ export type SessionType = (typeof SessionType)[keyof typeof SessionType];
 export const SessionStatus = { WAITING: 'WAITING', LIVE: 'LIVE', ENDED: 'ENDED' } as const;
 export type SessionStatus = (typeof SessionStatus)[keyof typeof SessionStatus];
 
-/** 설문 전 LOCKED → 설문 제출 시 ISSUED → 이행 체크 제출 시 CLOSED */
+/** 설문 전 LOCKED → 설문 제출 시 ISSUED → 체크리스트 항목을 모두 해내면 CLOSED */
 export const ReceiptStatus = { LOCKED: 'LOCKED', ISSUED: 'ISSUED', CLOSED: 'CLOSED' } as const;
 export type ReceiptStatus = (typeof ReceiptStatus)[keyof typeof ReceiptStatus];
 
@@ -19,8 +19,15 @@ export type ReceiptStatus = (typeof ReceiptStatus)[keyof typeof ReceiptStatus];
 export const QualityReportStatus = { PROVISIONAL: 'PROVISIONAL', FINAL: 'FINAL' } as const;
 export type QualityReportStatus = (typeof QualityReportStatus)[keyof typeof QualityReportStatus];
 
+/** 체크리스트 기간 — 단기(1주일 안 · 필수) / 장기(1주일 이후 · 선택, 해내면 가산점) */
+export const ChecklistTerm = { SHORT: 'SHORT', LONG: 'LONG' } as const;
+export type ChecklistTerm = (typeof ChecklistTerm)[keyof typeof ChecklistTerm];
+
 export const NotificationType = {
+  /** 예전 방식(D+14 이행 체크) — 이미 쌓인 알림 표시용으로만 남겨 둠 */
   CHECKLIST_D14: 'CHECKLIST_D14',
+  /** 영수증 발급 후 7일 동안 하루 1번: 실행 체크리스트 알림 */
+  CHECKLIST_DAILY: 'CHECKLIST_DAILY',
   SURVEY_REMIND: 'SURVEY_REMIND',
 } as const;
 export type NotificationType = (typeof NotificationType)[keyof typeof NotificationType];

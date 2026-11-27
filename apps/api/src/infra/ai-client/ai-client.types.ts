@@ -26,8 +26,12 @@ export interface AnalyzeParticipantResponse {
   summary: string;
   /** 3 ~ 5개 */
   keyPoints: string[];
-  /** 3 ~ 5개 */
-  checklist: string[];
+  /** 1주일 안에 할 단기(필수) 항목 2 ~ 4개 */
+  shortTermChecklist?: string[];
+  /** 1주일 이후에도 이어 갈 장기(선택) 항목 0 ~ 3개 — 해내면 가산점 */
+  longTermChecklist?: string[];
+  /** 예전 형식 (단기 · 장기 구분 없음). 이걸로 오면 전부 단기로 처리 */
+  checklist?: string[];
   /** 멘티 발화 구체도 0 ~ 100 */
   specificityScore: number | null;
 }

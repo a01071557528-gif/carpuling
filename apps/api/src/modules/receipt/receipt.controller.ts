@@ -4,7 +4,7 @@ import { AuthUser, CurrentUser } from '../../common/decorators/current-user.deco
 import { Roles } from '../../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
-import { SubmitChecklistDto, SubmitSurveyDto } from './dto/receipt.dto';
+import { CheckItemDto, SubmitChecklistDto, SubmitSurveyDto } from './dto/receipt.dto';
 import { ReceiptService } from './receipt.service';
 import { SurveyService } from './survey.service';
 
@@ -37,13 +37,24 @@ export class ReceiptController {
     return this.receipts.listMine(user.userId);
   }
 
-  /** S-08 이행 체크 제출 (D+14 이후) */
+  /** S-08 체크리스트 항목 하나 체크 / 해제 — 누르는 즉시 저장되고 멘토 품질지수에 바로 반영 */
+  @Patch('receipts/:id/items/:itemId')
+  checkItem(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('itemId', ParseIntPipe) itemId: number,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CheckItemDto,
+  ) {
+    return this.receipts.checkItems(id, user.userId, [{ itemId, isDone: dto.isDone }]);
+  }
+
+  /** S-08 여러 항목을 한 번에 체크 (영수증 발급 후 7일 동안) */
   @Patch('receipts/:id/checklist')
   submitChecklist(
     @Param('id', ParseIntPipe) id: number,
     @CurrentUser() user: AuthUser,
     @Body() dto: SubmitChecklistDto,
   ) {
-    return this.receipts.submitChecklist(id, user.userId, dto);
+    return this.receipts.checkItems(id, user.userId, dto.items);
   }
 }

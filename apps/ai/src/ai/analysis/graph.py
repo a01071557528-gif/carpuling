@@ -72,6 +72,7 @@ class Analyzer:
         return AnalyzeParticipantResponse(
             summary=summary.summary,
             key_points=summary.key_points,
-            checklist=summary.checklist,
+            short_term_checklist=summary.short_term,
+            long_term_checklist=summary.long_term,
             specificity_score=spec.score,
         )

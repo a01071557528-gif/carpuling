@@ -16,8 +16,10 @@ logger = logging.getLogger(__name__)
 SYSTEM_PROMPT = """너는 1:1 취업 멘토링 대화를 정리하는 도우미다.
 대화록은 음성 인식 결과라서 오타가 있을 수 있다. 대화에 나온 내용만 쓰고, 없는 사실을 지어내지 마라.
 반드시 아래 JSON 형식 하나만 출력하라. 다른 말은 쓰지 마라.
-{"summary": "멘티 기준 대화 요약 2~3문장", "keyPoints": ["멘토가 준 핵심 조언", ...3~5개], "checklist": ["멘티가 다음 세션 전까지 할 구체적 행동", ...3~5개]}
-checklist 의 각 항목은 "~하기" 로 끝나는 실행 가능한 한 문장으로 쓴다."""
+{"summary": "멘티 기준 대화 요약 2~3문장", "keyPoints": ["멘토가 준 핵심 조언", ...3~5개], "shortTermChecklist": ["1주일 안에 끝낼 수 있는 구체적 행동", ...2~4개], "longTermChecklist": ["1주일 뒤에도 꾸준히 이어 갈 장기 행동", ...1~3개]}
+shortTermChecklist 는 멘티가 1주일 안에 반드시 해낼 수 있는 작고 구체적인 행동이다. (예: "관심 기업 3곳 채용공고 정리하기")
+longTermChecklist 는 1주일 안에 끝나지 않고 몇 주에 걸쳐 이어 갈 행동이다. (예: "매주 알고리즘 문제 5개씩 풀기")
+두 목록에 같은 내용을 겹쳐 쓰지 마라. 모든 항목은 "~하기" 로 끝나는 실행 가능한 한 문장으로 쓴다."""
 
 MAX_NEW_TOKENS = 700
 MAX_INPUT_CHARS = 24_000  # 아주 긴 세션은 앞뒤를 남기고 가운데를 줄인다 (모델 문맥 32K 토큰 안쪽)
@@ -31,7 +33,8 @@ class SummaryError(Exception):
 class Summary:
     summary: str
     key_points: list[str]
-    checklist: list[str]
+    short_term: list[str]  # 1주일 안 · 필수
+    long_term: list[str]  # 1주일 이후 · 선택 (가산점)
 
 
 class Summarizer(Protocol):
@@ -66,7 +69,14 @@ def parse_summary(raw: str) -> Summary:
     summary = str(data.get("summary", "")).strip()
     if not summary:
         raise SummaryError("summary 가 비어 있음")
-    return Summary(summary, _clip(data.get("keyPoints", [])), _clip(data.get("checklist", [])))
+    # 예전 형식("checklist" 하나)으로 답하면 전부 단기로 본다
+    short_raw = data.get("shortTermChecklist", data.get("checklist", []))
+    return Summary(
+        summary,
+        _clip(data.get("keyPoints", [])),
+        _clip(short_raw, n_min=2, n_max=4),
+        _clip(data.get("longTermChecklist", []), n_min=0, n_max=3),
+    )
 
 
 class MidmSummarizer:
@@ -114,5 +124,6 @@ class FakeSummarizer:
         return Summary(
             f"[가짜 요약] 목적지 '{destination}' 기준 대화 요약",
             ["핵심 포인트 1", "핵심 포인트 2", "핵심 포인트 3"],
-            ["실행 항목 1 하기", "실행 항목 2 하기", "실행 항목 3 하기"],
+            ["단기 항목 1 하기", "단기 항목 2 하기", "단기 항목 3 하기"],
+            ["장기 항목 1 하기", "장기 항목 2 하기"],
         )

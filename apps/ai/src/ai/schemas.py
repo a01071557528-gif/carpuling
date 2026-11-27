@@ -60,5 +60,9 @@ class AnalyzeParticipantRequest(CamelModel):
 class AnalyzeParticipantResponse(CamelModel):
     summary: str
     key_points: list[str] = Field(min_length=3, max_length=5)
-    checklist: list[str] = Field(min_length=3, max_length=5)
+    # 체크리스트를 기간으로 나눔 (팀 결정 2026-11-27)
+    #   단기: 1주일 안에 끝낼 필수 항목 → 이행률 기본 점수
+    #   장기: 1주일 뒤에도 이어 갈 선택 항목 → 해낸 만큼 가산점 (안 해도 감점 없음)
+    short_term_checklist: list[str] = Field(min_length=2, max_length=4)
+    long_term_checklist: list[str] = Field(default_factory=list, max_length=3)
     specificity_score: float = Field(ge=0, le=100)

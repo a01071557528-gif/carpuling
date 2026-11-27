@@ -76,10 +76,12 @@ x-internal-key: <INTERNAL_API_KEY>
 {
   "summary": "목적지 기준 요약",
   "keyPoints": ["...", "...", "..."],     // 3~5개
-  "checklist": ["...", "...", "..."],     // 3~5개, 각 200자 이내
+  "shortTermChecklist": ["...", "..."],  // 단기(1주일 안 · 필수) 2~4개, 각 200자 이내
+  "longTermChecklist": ["..."],          // 장기(1주일 이후 · 선택) 0~3개 — 해내면 가산점
   "specificityScore": 72.5               // 0~100
 }
 ```
+- (2026-11-27 변경) 예전 `checklist` 하나로 보내도 백엔드가 받아 주지만, 그때는 전부 단기로 처리돼요.
 - 타입 정의: `apps/api/src/infra/ai-client/ai-client.types.ts`
 - 1:N 세션은 멘티 수만큼 호출됨 (멘티별 영수증)
 - 개인정보 마스킹(PrivacyGuard)은 AI 쪽 책임
@@ -148,3 +150,27 @@ x-internal-key: <INTERNAL_API_KEY>
 - [ ] 이행 체크 미응답 처리 (언제 FINAL 로 볼지)
 - [ ] AI 운행 피드백(FeedbackAnalyzer) 결과 저장 위치 — DB 설계서에 테이블 없음
 - [ ] 실제 결제(PG) 연동 여부 — 현재는 탑승 시 기본요금 가짜 결제 + 하차 후 연장 요금 계산만 (4번)
+
+## 5. 실행 체크리스트 (2026-11-27 변경 · 백엔드 ↔ 프론트 REST)
+
+- 영수증이 발급되면(설문 제출 후) 체크리스트가 **바로 열리고 7일 동안** 체크할 수 있어요.
+- 항목은 `term` 으로 나뉘어요: `SHORT` = 1주일 안 · 필수, `LONG` = 1주일 이후 · 선택(해내면 가산점)
+- 7일 동안 **하루 1번** 알림(`CHECKLIST_DAILY`)이 와요. 모든 항목을 끝내면 남은 알림은 오지 않아요.
+- 이행률 = (단기 완료 + 장기 완료 × 2) ÷ 단기 개수 × 100, **최대 100점**. 항목을 누를 때마다 멘토 품질지수에 바로 반영.
+- 7일 동안 하나도 안 누르면 그 멘토의 평균 이행률로 확정.
+
+**① 항목 하나 체크 / 해제** — `PATCH /receipts/:id/items/:itemId` (멘티)
+```
+요청 { "isDone": true }
+응답 { "receiptId": 7, "status": "ISSUED", "short": { "done": 2, "total": 3 }, "long": { "done": 0, "total": 2 },
+       "items": [{ "itemId": 31, "seq": 1, "content": "...", "term": "SHORT", "isDone": true, "doneAt": "..." }] }
+```
+- 모든 항목을 끝내면 `status: "CLOSED"`. 기간 안에는 다시 해제할 수 있어요.
+
+**② 영수증 조회 응답 변경** — `GET /participants/:id/receipt`
+- `items[].term` 추가, `checkDueAt` = 체크리스트 열린 시각(발급), `checkCloseAt` = 마감(열린 뒤 7일), `checkedAt` = 마지막 체크 시각
+
+**③ 알림함** — `GET /notifications`
+- 각 알림에 `title`, `body`, `link`(누르면 갈 화면) 추가. 체크리스트 알림의 link = `/participants/{탑승 ID}/checklist`
+
+**시연 팁**: 백엔드 `.env` 에 `CHECKLIST_DAY_MINUTES=1` 을 넣으면 "하루"가 1분이 돼서, 1분마다 알림 · 7분 뒤 마감으로 빠르게 확인할 수 있어요.

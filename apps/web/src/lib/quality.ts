@@ -36,3 +36,10 @@ export function getQualityDashboard(token: string) {
 
 /** 백엔드 누적 QI 계산 창 (quality.formula.ts RECENT_LIMIT 과 맞춤) */
 export const QI_RECENT_LIMIT = 20;
+
+/**
+ * 화면에 공식을 보여 주기 위한 값 — 백엔드 quality.formula.ts 의 QI_WEIGHTS · RECENCY_DECAY 와 맞춤
+ * (공식이 바뀌면 두 파일을 같이 고쳐야 해요)
+ */
+export const QI_WEIGHT_PCT = { survey: 25, engagement: 15, checklist: 40, growth: 20 } as const;
+export const QI_RECENCY_DECAY = 0.85;
