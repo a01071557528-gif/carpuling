@@ -45,3 +45,9 @@ export class SubmitChecklistDto {
   @ArrayMinSize(1)
   items!: ChecklistCheckDto[];
 }
+
+/** 체크리스트 항목 하나 체크 / 해제 (누르는 즉시 저장 · 품질지수 반영) */
+export class CheckItemDto {
+  @IsBoolean()
+  isDone!: boolean;
+}

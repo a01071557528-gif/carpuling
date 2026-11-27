@@ -117,10 +117,11 @@ def test_analyze_full_flow_with_fakes(client):
     res = client.post("/v1/analyze/participant", json=ANALYZE_BODY, headers=KEY)
     assert res.status_code == 200
     data = res.json()
-    assert set(data) == {"summary", "keyPoints", "checklist", "specificityScore",
+    assert set(data) == {"summary", "keyPoints", "shortTermChecklist", "longTermChecklist", "specificityScore",
                          "rubricVersion", "judgeModel", "specificityItems", "uncertainCount"}
     assert 3 <= len(data["keyPoints"]) <= 5
-    assert 3 <= len(data["checklist"]) <= 5
+    assert 2 <= len(data["shortTermChecklist"]) <= 4
+    assert 0 <= len(data["longTermChecklist"]) <= 3
     assert data["specificityScore"] == 100  # 모든 체크 0.9 → 전부 참
     assert data["rubricVersion"] == "2.1" and data["judgeModel"] == "fake-judge"
     assert [i["key"] for i in data["specificityItems"]] == ["situation", "goal", "attempt", "question", "follow_up"]

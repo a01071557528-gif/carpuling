@@ -2,7 +2,7 @@
 export const Queues = {
   /** AI 사후 분석: 요약 · 체크리스트 · 구체도 */
   AI: 'ai',
-  /** 예약 알림: 설문 리마인드(24h), 이행 체크 알림(D+14) */
+  /** 예약 알림: 설문 리마인드(24h), 실행 체크리스트 알림(7일간 하루 1번) */
   NOTIFICATION: 'notification',
 } as const;
 
@@ -20,7 +20,9 @@ export const Jobs = {
 export const jobId = {
   summarize: (sessionId: number) => `summarize-${sessionId}`,
   surveyRemind: (participantId: number) => `survey-remind-${participantId}`,
-  checklistRemind: (receiptId: number) => `checklist-remind-${receiptId}`,
-  checklistLastRemind: (receiptId: number) => `checklist-last-remind-${receiptId}`,
+  /** 실행 체크리스트 하루 1번 알림 (day = 0 ~ 6) */
+  checklistDaily: (receiptId: number, day: number) => `checklist-daily-${receiptId}-${day}`,
+  /** 설문 제출로 영수증이 열린 순간 보내는 알림 */
+  checklistUnlocked: (receiptId: number) => `checklist-unlocked-${receiptId}`,
   checklistFinalize: (receiptId: number) => `checklist-finalize-${receiptId}`,
 };

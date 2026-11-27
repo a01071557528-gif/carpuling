@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { MDC, REQUEST_ID_HEADER } from '../../common/mdc';
 import {
   AnalyzeParticipantRequest,
   AnalyzeParticipantResponse,
@@ -33,7 +34,7 @@ export class AiClientService {
 
     const res = await fetch(`${this.baseUrl}/v1/analyze/participant`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-internal-key': this.internalKey },
+      headers: this.headers({ 'content-type': 'application/json' }),
       body: JSON.stringify(req),
       signal: AbortSignal.timeout(120_000),
     });
@@ -54,7 +55,7 @@ export class AiClientService {
 
     const res = await fetch(`${this.baseUrl}/v1/stt/streams`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-internal-key': this.internalKey },
+      headers: this.headers({ 'content-type': 'application/json' }),
       body: JSON.stringify(req),
       signal: AbortSignal.timeout(5_000),
     });
@@ -71,12 +72,20 @@ export class AiClientService {
 
     const res = await fetch(`${this.baseUrl}/v1/stt/streams/${encodeURIComponent(streamId)}`, {
       method: 'DELETE',
-      headers: { 'x-internal-key': this.internalKey },
+      headers: this.headers(),
       signal: AbortSignal.timeout(5_000),
     });
     if (!res.ok && res.status !== 404) {
       throw new Error(`AI STT 스트림 닫기 실패 ${res.status}: ${await res.text()}`);
     }
+  }
+
+  /** 공통 헤더 + MDC requestId 전달 → AI 서버 로그와 백엔드 로그를 같은 ID 로 맞춰 볼 수 있음 */
+  private headers(extra: Record<string, string> = {}): Record<string, string> {
+    const h: Record<string, string> = { ...extra, 'x-internal-key': this.internalKey };
+    const requestId = MDC.get('requestId');
+    if (requestId !== undefined) h[REQUEST_ID_HEADER] = String(requestId);
+    return h;
   }
 
   private mockAnalyze(req: AnalyzeParticipantRequest): AnalyzeParticipantResponse {
@@ -87,8 +96,10 @@ export class AiClientService {
     return {
       summary: `[MOCK] 목적지 "${req.destination}" 기준으로 나눈 대화 요약입니다. (발화 ${req.transcript.length}건)`,
       keyPoints: ['핵심 포인트 1', '핵심 포인트 2', '핵심 포인트 3'],
-      checklist: ['포트폴리오 프로젝트 1개 README 정리', '관심 기업 3곳 채용공고 분석', '모의 면접 1회 진행'],
+      shortTermChecklist: ['포트폴리오 프로젝트 1개 README 정리하기', '관심 기업 3곳 채용공고 분석하기', '모의 면접 1회 진행하기'],
+      longTermChecklist: ['매주 알고리즘 문제 5개씩 풀기', '한 달 안에 사이드 프로젝트 배포하기'],
       specificityScore: Math.min(100, Math.round(avgLen * 2)),
+      rubricVersion: 'mock', // 가짜 점수와 실제 AI 점수는 서로 비교하지 않게
     };
   }
 }

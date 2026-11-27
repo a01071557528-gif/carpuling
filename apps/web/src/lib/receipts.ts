@@ -1,4 +1,4 @@
-import type { ReceiptStatus } from "@carpuling/shared";
+import type { ChecklistTerm, ReceiptStatus } from "@carpuling/shared";
 import { api } from "./api";
 
 /** 영수증 생성 전(AI 요약 중)에는 백엔드가 PENDING 을 돌려줌 — shared ReceiptStatus 에는 없는 값 */
@@ -8,6 +8,8 @@ export interface ChecklistItemView {
   itemId: number;
   seq: number;
   content: string;
+  /** SHORT = 1주일 안 · 필수, LONG = 1주일 이후 · 선택(해내면 가산점). 예전 영수증에는 없을 수 있음 → SHORT */
+  term?: ChecklistTerm;
   isDone: boolean;
   doneAt: string | null;
 }
@@ -37,10 +39,12 @@ export interface ReceiptView {
   status: ReceiptViewStatus;
   // ── 아래는 영수증이 만들어진 뒤(PENDING 이 아닐 때)만 ──
   receiptId?: number;
-  /** 이행 체크가 열리는 시각 (종료 + 14일) */
+  /** 체크리스트가 열린 시각 (= 영수증 발급) */
   checkDueAt?: string;
-  /** 이행 체크 마감 시각 (열린 뒤 + 7일) */
+  /** 체크 마감 시각 (열린 뒤 7일) */
   checkCloseAt?: string;
+  /** 마지막으로 체크한 시각 (null = 아직 한 번도 안 함) */
+  checkedAt?: string | null;
   issuedAt?: string | null;
   /** LOCKED 면 null */
   summary?: string | null;
@@ -79,9 +83,29 @@ export function submitSurvey(token: string, participantId: number, input: Survey
   });
 }
 
-/** S-08 이행 체크 제출 (checkDueAt 이전 · checkCloseAt 이후면 400) */
+export interface CheckItemResult {
+  receiptId: number;
+  status: ReceiptStatus;
+  short: { done: number; total: number };
+  long: { done: number; total: number };
+  items: ChecklistItemView[];
+}
+
+/** S-08 체크리스트 항목 하나 체크 / 해제 — 누르는 즉시 저장 · 멘토 품질지수에 바로 반영 (마감 뒤면 400) */
+export function checkItem(token: string, receiptId: number, itemId: number, isDone: boolean) {
+  return api<CheckItemResult>(`/receipts/${receiptId}/items/${itemId}`, {
+    method: "PATCH",
+    token,
+    body: JSON.stringify({ isDone }),
+  });
+}
+
+/** 항목의 기간 (예전 영수증은 term 이 없어서 단기로 봄) */
+export const termOf = (i: ChecklistItemView): ChecklistTerm => i.term ?? "SHORT";
+
+/** S-08 여러 항목 한 번에 체크 (마감 뒤면 400) */
 export function submitChecklist(token: string, receiptId: number, items: { itemId: number; isDone: boolean }[]) {
-  return api<{ receiptId: number; done: number; total: number }>(`/receipts/${receiptId}/checklist`, {
+  return api<CheckItemResult>(`/receipts/${receiptId}/checklist`, {
     method: "PATCH",
     token,
     body: JSON.stringify({ items }),

@@ -81,7 +81,7 @@ function Receipts({ rows }: { rows: ReceiptView[] }) {
                     </p>
                   </>
                 }
-                action={<ActionLink href={`/participants/${r.participantId}/receipt`}>영수증 보기</ActionLink>}
+                action={<ActionLink href={`/participants/${r.participantId}/checklist`}>체크리스트 보기</ActionLink>}
               />
             );
           })}
@@ -105,7 +105,7 @@ function Checklists({ rows }: { rows: ReceiptView[] }) {
 
   return (
     <div className="break-keep">
-      <HistoryTitle title="이행 체크" sub="영수증의 실천 항목을 얼마나 지켰는지 체크해요 (하차 후 2주 뒤부터 7일 동안)" />
+      <HistoryTitle title="실행 체크리스트" sub="영수증이 발급되면 바로 열려요. 7일 동안 해낸 항목을 체크해 주세요 (단기는 필수, 장기는 선택)" />
 
       <SectionHead title="지금 체크할 수 있어요" count={open.length} />
       {open.length === 0 ? (
@@ -118,10 +118,14 @@ function Checklists({ rows }: { rows: ReceiptView[] }) {
               badge={<Badge tone="warn">D-{daysLeft(r.checkCloseAt!)} 마감</Badge>}
               title={r.title}
               meta={`${mentorOf(r)} · ${dateTime(r.endedAt)} 운행 · ${dateTime(r.checkCloseAt)}까지`}
-              detail={<span className="text-ink-muted">실천 항목 {r.itemCount ?? 0}개</span>}
+              detail={
+                <span className="text-ink-muted">
+                  실천 항목 {r.itemCount ?? 0}개 중 {doneCount(r)}개 완료
+                </span>
+              }
               action={
                 <ActionLink href={`/participants/${r.participantId}/checklist`} primary>
-                  체크하기
+                  체크리스트 열기
                 </ActionLink>
               }
             />
@@ -157,7 +161,7 @@ function Checklists({ rows }: { rows: ReceiptView[] }) {
             return (
               <HistoryCard
                 key={r.participantId}
-                badge={<Badge tone="done">{closed ? `${doneCount(r)} / ${r.itemCount ?? 0} 실천` : "기한 지남"}</Badge>}
+                badge={<Badge tone="done">{closed ? "모두 완료" : `기한 지남 · ${doneCount(r)} / ${r.itemCount ?? 0}`}</Badge>}
                 title={r.title}
                 meta={`${mentorOf(r)} · ${dateTime(r.endedAt)} 운행`}
                 action={<ActionLink href={`/participants/${r.participantId}/receipt`}>영수증 보기</ActionLink>}

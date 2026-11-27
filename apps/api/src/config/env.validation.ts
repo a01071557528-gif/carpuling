@@ -28,4 +28,6 @@ export const envValidationSchema = Joi.object({
 
   CHECKLIST_DUE_DAYS: Joi.number().min(0).default(14),
   SURVEY_REMIND_HOURS: Joi.number().min(0).default(24),
+  // 발화 구체도 최소 탐지 변화량(MDC). 이보다 작은 변화는 성장으로 보지 않음 (AI 팀 측정 → 8점)
+  SPECIFICITY_MDC: Joi.number().min(0).default(8),
 });

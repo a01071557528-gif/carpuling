@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Logo from "@/components/Logo";
+import NotificationBell from "@/components/NotificationBell";
 
 const MENTOR_NAV = [
   { key: "home", href: "/home", label: "홈" },
@@ -13,7 +14,7 @@ const MENTEE_NAV = [
   { key: "home", href: "/home", label: "홈" },
   { key: "rides", href: "/me/rides", label: "내 운행" },
   { key: "receipts", href: "/me/receipts", label: "영수증" },
-  { key: "checklist", href: "/me/checklist", label: "이행 체크" },
+  { key: "checklist", href: "/me/checklist", label: "실행 체크" },
 ] as const;
 
 type MenteeNavKey = (typeof MENTEE_NAV)[number]["key"];
@@ -48,9 +49,7 @@ export default function AppHeader({
         )}
       </div>
       <div className="flex items-center gap-4">
-        <button type="button" aria-label="알림" className="text-lg leading-none">
-          🔔
-        </button>
+        <NotificationBell />
         <span className="block h-9 w-9 rounded-full bg-[#dcdcdc]" aria-label="프로필" />
       </div>
     </header>

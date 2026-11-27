@@ -172,12 +172,21 @@ async def test_jev_raises_after_retries_exhausted():
 # ── 요약 출력 파싱 ──
 
 def test_parse_summary_from_code_block():
-    raw = '설명입니다\n```json\n{"summary": "요약", "keyPoints": ["a","b","c","d","e","f"], "checklist": ["x","y","z"]}\n```'
+    raw = (
+        '설명입니다\n```json\n{"summary": "요약", "keyPoints": ["a","b","c","d","e","f"], '
+        '"shortTermChecklist": ["x","y","z"], "longTermChecklist": ["l1","l2"]}\n```'
+    )
     s = parse_summary(raw)
-    assert s.summary == "요약" and s.key_points == ["a", "b", "c", "d", "e"] and s.checklist == ["x", "y", "z"]
+    assert s.summary == "요약" and s.key_points == ["a", "b", "c", "d", "e"]
+    assert s.short_term == ["x", "y", "z"] and s.long_term == ["l1", "l2"]
 
 
-@pytest.mark.parametrize("raw", ["JSON 없음", '{"summary": "", "keyPoints": [], "checklist": []}', '{"summary": "a", "keyPoints": ["1"], "checklist": ["x","y","z"]}', "{broken"])
+def test_parse_summary_old_checklist_format_becomes_short_term():
+    s = parse_summary('{"summary": "요약", "keyPoints": ["a","b","c"], "checklist": ["x","y","z"]}')
+    assert s.short_term == ["x", "y", "z"] and s.long_term == []
+
+
+@pytest.mark.parametrize("raw", ["JSON 없음", '{"summary": "", "keyPoints": [], "shortTermChecklist": []}', '{"summary": "a", "keyPoints": ["1"], "shortTermChecklist": ["x","y","z"]}', '{"summary": "a", "keyPoints": ["1","2","3"], "shortTermChecklist": ["x"]}', "{broken"])
 def test_parse_summary_rejects_bad_output(raw):
     with pytest.raises(SummaryError):
         parse_summary(raw)

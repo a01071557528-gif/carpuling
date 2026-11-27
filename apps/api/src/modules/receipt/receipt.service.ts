@@ -11,7 +11,7 @@ import { InjectQueue } from '@nestjs/bullmq';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Queue } from 'bullmq';
 import { DataSource, In, Repository } from 'typeorm';
-import { ReceiptStatus, SessionStatus } from '@carpuling/shared';
+import { ChecklistTerm, ReceiptStatus, SessionStatus } from '@carpuling/shared';
 import {
   ChecklistSubmittedEvent,
   DomainEvent,
@@ -22,16 +22,15 @@ import {
 } from '../../common/events';
 import { AiClientService } from '../../infra/ai-client/ai-client.service';
 import { Jobs, Queues, jobId } from '../../infra/queue/queue.constants';
-import { CHECKLIST_GRACE_DAYS } from '../quality/quality.formula';
+import { CHECKLIST_WINDOW_DAYS } from '../quality/quality.formula';
 import { SessionParticipant } from '../session/entities/session-participant.entity';
 import { Session } from '../session/entities/session.entity';
 import { TranscriptService } from '../transcript/transcript.service';
-import { SubmitChecklistDto } from './dto/receipt.dto';
+import { ChecklistCheckDto } from './dto/receipt.dto';
 import { ChecklistItem } from './entities/checklist-item.entity';
 import { Receipt } from './entities/receipt.entity';
 import { Survey } from './entities/survey.entity';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 /** AI_MOCK=true: AI 서버가 없어 인식 완료 알림이 안 오므로 예전처럼 하차 10초 뒤 시작 */
 const MOCK_SUMMARY_DELAY_MS = 10_000;
 /**
@@ -43,6 +42,11 @@ const TRANSCRIBE_FALLBACK_MS = 10 * 60 * 1000;
 
 /**
  * 영수증: AI 요약 · 체크리스트 발급 · 잠금 해제 · 이행 체크 (FR-09 ~ 11, 13 ~ 14)
+ *
+ * 체크리스트 (팀 결정 2026-11-27)
+ *  - AI 가 단기(1주일 안 · 필수) / 장기(선택) 항목으로 나눠서 만듦
+ *  - 영수증 발급 즉시 열리고 7일 동안 체크 가능. 항목을 누를 때마다 바로 저장 → 품질지수 즉시 반영
+ *  - 모든 항목(단기 + 장기)을 다 해내면 CLOSED (알림 중단, 품질지수 확정)
  *
  * 요약 작업 시작 시점 (하차 후 녹음 일괄 인식):
  *  - 하차 → 요약 작업을 "10분 뒤"로 예약 (예비)
@@ -56,7 +60,8 @@ const TRANSCRIBE_FALLBACK_MS = 10 * 60 * 1000;
 @Injectable()
 export class ReceiptService {
   private readonly logger = new Logger(ReceiptService.name);
-  private readonly dueDays: number;
+  /** 체크리스트 기간의 "하루" 길이. 시연할 때는 .env CHECKLIST_DAY_MINUTES 를 줄여서 확인 */
+  private readonly dayMs: number;
   private readonly aiMock: boolean;
 
   constructor(
@@ -72,7 +77,7 @@ export class ReceiptService {
     private readonly events: EventEmitter2,
     config: ConfigService,
   ) {
-    this.dueDays = config.get<number>('CHECKLIST_DUE_DAYS') ?? 14;
+    this.dayMs = Number(config.get('CHECKLIST_DAY_MINUTES') ?? 1440) * 60 * 1000;
     this.aiMock = config.get<boolean>('AI_MOCK') ?? true;
   }
 
@@ -121,7 +126,6 @@ export class ReceiptService {
     const session = await this.sessions.findOneByOrFail({ id: sessionId });
     const participants = await this.participants.find({ where: { sessionId } });
     const transcript = await this.transcripts.getDecrypted(sessionId, session.mentorId);
-    const endedAt = session.endedAt ?? new Date();
 
     for (const p of participants) {
       // 재시도 시 이미 만든 영수증은 건너뜀 (멱등)
@@ -137,7 +141,16 @@ export class ReceiptService {
       });
 
       const surveyDone = await this.surveys.exists({ where: { participantId: p.id } });
-      const checkDueAt = new Date(endedAt.getTime() + this.dueDays * DAY_MS);
+      // 체크리스트는 영수증 발급 즉시 열림 (7일 동안)
+      const checkDueAt = new Date();
+
+      // 단기(필수) 먼저, 장기(선택) 뒤. AI 가 예전 형식(checklist 하나)으로 주면 전부 단기
+      const shortItems = (result.shortTermChecklist ?? result.checklist ?? []).slice(0, 5);
+      const longItems = (result.longTermChecklist ?? []).slice(0, 3);
+      const itemRows = [
+        ...shortItems.map((content) => ({ content, term: ChecklistTerm.SHORT })),
+        ...longItems.map((content) => ({ content, term: ChecklistTerm.LONG })),
+      ];
 
       const receipt = await this.dataSource.transaction(async (em) => {
         const saved = await em.save(
@@ -148,12 +161,16 @@ export class ReceiptService {
             status: surveyDone ? ReceiptStatus.ISSUED : ReceiptStatus.LOCKED,
             issuedAt: surveyDone ? new Date() : null,
             checkDueAt,
-            items: result.checklist.slice(0, 5).map((content, i) =>
-              em.create(ChecklistItem, { seq: i + 1, content: content.slice(0, 200) }),
+            items: itemRows.map((row, i) =>
+              em.create(ChecklistItem, { seq: i + 1, content: row.content.slice(0, 200), term: row.term }),
             ),
           }),
         );
-        await em.update(SessionParticipant, { id: p.id }, { specificityScore: result.specificityScore });
+        await em.update(
+          SessionParticipant,
+          { id: p.id },
+          { specificityScore: result.specificityScore, rubricVersion: result.rubricVersion?.slice(0, 20) ?? null },
+        );
         return saved;
       });
 
@@ -206,45 +223,86 @@ export class ReceiptService {
     return this.toView(p, receipt);
   }
 
-  /** S-08 이행 체크 제출 → CLOSED → 운행리포트 반영 */
-  async submitChecklist(receiptId: number, menteeId: number, dto: SubmitChecklistDto) {
+  /**
+   * S-08 체크리스트 항목 체크 / 해제 — 누르는 즉시 저장하고 품질지수에 바로 반영
+   *  - 영수증 발급 후 7일 동안만 가능 (설문을 내서 영수증이 열린 뒤)
+   *  - 모든 항목(단기 + 장기)을 해내면 CLOSED → 알림 중단 · 품질지수 확정
+   *  - 실수로 누른 항목은 기간 안에 다시 해제할 수 있음
+   */
+  async checkItems(receiptId: number, menteeId: number, checks: ChecklistCheckDto[]) {
     const receipt = await this.receipts.findOne({ where: { id: receiptId }, relations: { items: true } });
     if (!receipt) throw new NotFoundException('영수증을 찾을 수 없습니다.');
     const p = await this.participants.findOneByOrFail({ id: receipt.participantId });
     if (p.menteeId !== menteeId) throw new ForbiddenException('본인 영수증만 체크할 수 있습니다.');
 
     if (receipt.status === ReceiptStatus.LOCKED) throw new BadRequestException('설문을 먼저 제출해 주세요.');
-    if (receipt.status === ReceiptStatus.CLOSED) throw new BadRequestException('이미 이행 체크를 제출했습니다.');
     if (Date.now() < receipt.checkDueAt.getTime()) {
-      throw new BadRequestException(`이행 체크는 ${receipt.checkDueAt.toISOString()} 이후에 가능합니다.`);
+      throw new BadRequestException('아직 체크리스트가 열리지 않았습니다.');
     }
-    // D+21 이 지나면 마감 (그 운행은 평균값으로 이미 확정됨)
     if (Date.now() >= this.closeAtOf(receipt).getTime()) {
-      throw new BadRequestException('이행 체크 기한(7일)이 지났습니다.');
+      throw new BadRequestException(`체크 기간(${CHECKLIST_WINDOW_DAYS}일)이 지났습니다.`);
     }
 
-    const checks = new Map(dto.items.map((i) => [i.itemId, i.isDone]));
+    const byId = new Map(receipt.items.map((i) => [i.id, i]));
+    for (const c of checks) {
+      if (!byId.has(c.itemId)) throw new BadRequestException('이 영수증의 체크리스트 항목이 아닙니다.');
+    }
+
     const now = new Date();
+    const changes = new Map(checks.map((c) => [c.itemId, c.isDone]));
+    const items = receipt.items.map((i) => {
+      if (!changes.has(i.id)) return i;
+      const isDone = changes.get(i.id)!;
+      // 이미 체크돼 있던 항목은 처음 체크한 시각을 유지
+      return { ...i, isDone, doneAt: isDone ? (i.isDone ? i.doneAt : now) : null };
+    });
+    const allDone = items.length > 0 && items.every((i) => i.isDone);
+
     await this.dataSource.transaction(async (em) => {
-      for (const item of receipt.items) {
-        const isDone = checks.get(item.id) ?? false;
-        await em.update(ChecklistItem, { id: item.id }, { isDone, doneAt: isDone ? now : null });
+      for (const i of items) {
+        if (!changes.has(i.id)) continue;
+        await em.update(ChecklistItem, { id: i.id }, { isDone: i.isDone, doneAt: i.doneAt });
       }
-      await em.update(Receipt, { id: receipt.id }, { status: ReceiptStatus.CLOSED });
+      await em.update(
+        Receipt,
+        { id: receipt.id },
+        { checkedAt: now, status: allDone ? ReceiptStatus.CLOSED : ReceiptStatus.ISSUED },
+      );
     });
 
+    // 품질지수 즉시 반영 (QualityService.applyChecklist)
     this.events.emit(DomainEvent.ChecklistSubmitted, {
       receiptId: receipt.id,
       sessionId: p.sessionId,
     } satisfies ChecklistSubmittedEvent);
 
-    const done = receipt.items.filter((i) => checks.get(i.id)).length;
-    return { receiptId, done, total: receipt.items.length };
+    const count = (term: ChecklistTerm) => {
+      const list = items.filter((i) => (i.term ?? ChecklistTerm.SHORT) === term);
+      return { done: list.filter((i) => i.isDone).length, total: list.length };
+    };
+    return {
+      receiptId,
+      status: allDone ? ReceiptStatus.CLOSED : ReceiptStatus.ISSUED,
+      short: count(ChecklistTerm.SHORT),
+      long: count(ChecklistTerm.LONG),
+      items: [...items].sort((a, b) => a.seq - b.seq).map((i) => this.itemView(i)),
+    };
   }
 
-  /** 이행 체크 마감 = 열린 시각 + 7일 */
+  /** 체크 마감 = 열린 시각 + 7일 */
   private closeAtOf(r: Receipt) {
-    return new Date(r.checkDueAt.getTime() + CHECKLIST_GRACE_DAYS * DAY_MS);
+    return new Date(r.checkDueAt.getTime() + CHECKLIST_WINDOW_DAYS * this.dayMs);
+  }
+
+  private itemView(i: ChecklistItem) {
+    return {
+      itemId: i.id,
+      seq: i.seq,
+      content: i.content,
+      term: i.term ?? ChecklistTerm.SHORT,
+      isDone: i.isDone,
+      doneAt: i.doneAt,
+    };
   }
 
   private toView(p: SessionParticipant, receipt: Receipt | null) {
@@ -278,14 +336,15 @@ export class ReceiptService {
       ...base,
       receiptId: receipt.id,
       status: receipt.status,
-      checkDueAt: receipt.checkDueAt, // 이행 체크 열리는 시각 (D+14)
-      checkCloseAt: this.closeAtOf(receipt), // 이행 체크 마감 시각 (D+21)
+      checkDueAt: receipt.checkDueAt, // 체크리스트 열린 시각 (= 영수증 발급)
+      checkCloseAt: this.closeAtOf(receipt), // 체크 마감 시각 (열린 뒤 7일)
+      checkedAt: receipt.checkedAt, // 마지막으로 체크한 시각 (null = 아직 한 번도 안 함)
       issuedAt: receipt.issuedAt,
       // S-06 ④ 잠긴 영수증 미리보기: 내용은 숨기고 항목 수만 노출
       summary: locked ? null : receipt.summary,
       keyPoints: locked ? null : receipt.keyPoints,
       itemCount: items.length,
-      items: locked ? null : items.map((i) => ({ itemId: i.id, seq: i.seq, content: i.content, isDone: i.isDone, doneAt: i.doneAt })),
+      items: locked ? null : items.map((i) => this.itemView(i)),
     };
   }
-}
+}

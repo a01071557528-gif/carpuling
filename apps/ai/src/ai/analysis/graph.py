@@ -72,7 +72,8 @@ class Analyzer:
         return AnalyzeParticipantResponse(
             summary=summary.summary,
             key_points=summary.key_points,
-            checklist=summary.checklist,
+            short_term_checklist=summary.short_term,
+            long_term_checklist=summary.long_term,
             # 채점 불가를 0점으로 보내면 백엔드가 진짜 0점과 구분하지 못해 성장 계산이 틀어진다
             specificity_score=spec.score if spec.scorable else None,
             rubric_version=spec.rubric_version,

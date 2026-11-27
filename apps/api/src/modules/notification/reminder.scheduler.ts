@@ -4,21 +4,20 @@ import { ConfigService } from '@nestjs/config';
 import { OnEvent } from '@nestjs/event-emitter';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Queue } from 'bullmq';
-import { In, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { NotificationType } from '@carpuling/shared';
-import { DomainEvent, ReceiptCreatedEvent, SessionEndedEvent } from '../../common/events';
+import { DomainEvent, ReceiptCreatedEvent, SessionEndedEvent, SurveySubmittedEvent } from '../../common/events';
 import { Jobs, Queues, jobId } from '../../infra/queue/queue.constants';
-import { CHECKLIST_GRACE_DAYS, CHECKLIST_LAST_REMIND_AFTER_OPEN_DAYS } from '../quality/quality.formula';
+import { CHECKLIST_WINDOW_DAYS } from '../quality/quality.formula';
+import { Receipt } from '../receipt/entities/receipt.entity';
 import { SessionParticipant } from '../session/entities/session-participant.entity';
 import { Notification } from './entities/notification.entity';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface NotificationJobData {
   notificationId: number;
 }
 
-/** D+21 이행 체크 기한 만료 작업 (알림이 아니라 품질지수 확정용) */
+/** 체크리스트 7일 기한 만료 작업 (알림이 아니라 품질지수 확정용) */
 export interface ChecklistFinalizeJobData {
   receiptId: number;
 }
@@ -29,21 +28,26 @@ export interface ChecklistFinalizeJobData {
  *  - 작업 ID 를 고정해서 같은 알림이 두 번 예약되지 않음 (설계서 1-9 ※)
  *  - 지연 작업은 Redis 에 저장되므로 docker-compose 에서 AOF 영속성을 켜 둠
  *
- * 이행 체크 (팀 결정 2026-11-02)
- *   D+14 이행 체크 열림 알림 → D+20 마지막 알림 → D+21 기한 만료(미제출이면 평균으로 최종 확정)
+ * 실행 체크리스트 (팀 결정 2026-11-27)
+ *   영수증 발급 즉시 체크리스트가 열리고, 7일 동안 하루 1번 알림 → 7일 뒤 기한 만료(품질지수 확정)
+ *   멘티가 모든 항목을 끝내면(CLOSED) 남은 알림은 보내지 않음 (notification.processor 에서 건너뜀)
  */
 @Injectable()
 export class ReminderScheduler {
   private readonly surveyRemindMs: number;
+  /** 체크리스트 기간의 "하루" 길이. 시연할 때는 .env CHECKLIST_DAY_MINUTES 를 줄이면 알림도 그 간격으로 옴 */
+  private readonly dayMs: number;
 
   constructor(
     @InjectRepository(Notification) private readonly notifications: Repository<Notification>,
     @InjectRepository(SessionParticipant) private readonly participants: Repository<SessionParticipant>,
     @InjectQueue(Queues.NOTIFICATION)
     private readonly queue: Queue<NotificationJobData | ChecklistFinalizeJobData>,
+    private readonly dataSource: DataSource,
     config: ConfigService,
   ) {
     this.surveyRemindMs = (config.get<number>('SURVEY_REMIND_HOURS') ?? 24) * 60 * 60 * 1000;
+    this.dayMs = Number(config.get('CHECKLIST_DAY_MINUTES') ?? 1440) * 60 * 1000;
   }
 
   /** 1-8 ※ 설문 미제출 시 24시간 후 리마인드 1회 */
@@ -63,41 +67,53 @@ export class ReminderScheduler {
     }
   }
 
-  /** 1-9 이행 체크: D+14 열림 알림 · D+20 마지막 알림 · D+21 기한 만료 */
+  /** 1-9 실행 체크리스트: 발급 즉시 · 그 뒤 하루 1번씩 7일 동안 알림 + 7일 뒤 기한 만료 */
   @OnEvent(DomainEvent.ReceiptCreated)
   async scheduleChecklistRemind(e: ReceiptCreatedEvent) {
     const openAt = e.checkDueAt.getTime();
 
-    // ① D+14: 이행 체크가 열렸어요
-    await this.schedule(
-      e.menteeId,
-      NotificationType.CHECKLIST_D14,
-      e.receiptId,
-      e.checkDueAt,
-      Jobs.CHECKLIST_REMIND,
-      jobId.checklistRemind(e.receiptId),
-    );
+    // ① 0일차(발급 즉시) ~ 6일차: 하루 1번씩 7번
+    for (let day = 0; day < CHECKLIST_WINDOW_DAYS; day++) {
+      await this.schedule(
+        e.menteeId,
+        NotificationType.CHECKLIST_DAILY,
+        e.receiptId,
+        new Date(openAt + day * this.dayMs),
+        Jobs.CHECKLIST_REMIND,
+        jobId.checklistDaily(e.receiptId, day),
+      );
+    }
 
-    // ② D+20: 마지막 날이에요 (같은 알림 종류 사용 — 문구를 다르게 하려면 NotificationType 에 새 값 추가)
-    await this.schedule(
-      e.menteeId,
-      NotificationType.CHECKLIST_D14,
-      e.receiptId,
-      new Date(openAt + CHECKLIST_LAST_REMIND_AFTER_OPEN_DAYS * DAY_MS),
-      Jobs.CHECKLIST_REMIND,
-      jobId.checklistLastRemind(e.receiptId),
-    );
-
-    // ③ D+21: 기한 만료 → 품질지수 최종 확정 (알림 아님)
+    // ② 7일 뒤: 기한 만료 → 품질지수 최종 확정 (알림 아님)
     const finalizeId = jobId.checklistFinalize(e.receiptId);
     if (!(await this.queue.getJob(finalizeId))) {
-      const at = openAt + CHECKLIST_GRACE_DAYS * DAY_MS;
+      const at = openAt + CHECKLIST_WINDOW_DAYS * this.dayMs;
       await this.queue.add(
         Jobs.CHECKLIST_FINALIZE,
         { receiptId: e.receiptId },
         { jobId: finalizeId, delay: Math.max(0, at - Date.now()) },
       );
     }
+  }
+
+  /**
+   * 영수증이 설문 전(LOCKED)에 먼저 만들어졌다면 0일차 알림은 건너뛰어졌음
+   * → 설문을 내서 영수증이 열리는 순간 "체크리스트가 도착했어요" 알림을 바로 한 번 보냄
+   */
+  @OnEvent(DomainEvent.SurveySubmitted)
+  async notifyChecklistUnlocked(e: SurveySubmittedEvent) {
+    const receipt = await this.dataSource.getRepository(Receipt).findOneBy({ participantId: e.participantId });
+    if (!receipt) return; // 영수증이 아직 없으면 → 만들어질 때 0일차 알림이 바로 감
+    const p = await this.participants.findOneBy({ id: e.participantId });
+    if (!p) return;
+    await this.schedule(
+      p.menteeId,
+      NotificationType.CHECKLIST_DAILY,
+      receipt.id,
+      new Date(),
+      Jobs.CHECKLIST_REMIND,
+      jobId.checklistUnlocked(receipt.id),
+    );
   }
 
   private async schedule(

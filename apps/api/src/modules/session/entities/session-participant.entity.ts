@@ -46,6 +46,10 @@ export class SessionParticipant {
   @Column({ name: 'specificity_score', type: 'numeric', precision: 5, scale: 2, nullable: true })
   specificityScore!: number | null;
 
+  /** 구체도를 채점한 기준(루브릭) 버전 — 버전이 다른 탑승끼리는 성장 비교를 하지 않음 */
+  @Column({ name: 'rubric_version', type: 'varchar', length: 20, nullable: true })
+  rubricVersion!: string | null;
+
   @CreateDateColumn({ name: 'joined_at', type: 'timestamptz' })
   joinedAt!: Date;
 

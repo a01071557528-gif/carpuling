@@ -7,12 +7,11 @@ import { ReceiptStatus } from "@carpuling/shared";
 import { PageError, PageLoading } from "@/components/PageState";
 import {
   circled,
-  daysBetween,
   dotDate,
   getReceipt,
   getTranscript,
-  periodLabel,
   shortDate,
+  termOf,
   won,
   type ReceiptView as Receipt,
   type TranscriptLine,
@@ -76,7 +75,8 @@ export default function ReceiptView({ participantId }: { participantId: number }
 
   return (
     <>
-      <div className="grid gap-8 break-keep lg:grid-cols-[minmax(0,1fr)_minmax(0,520px)] lg:gap-7">
+      {/* 실행 체크리스트는 영수증과 분리 → 🔔 알림(7일간 하루 1번)으로 들어가는 별도 화면 */}
+      <div className="mx-auto max-w-[760px] break-keep">
         <section className="min-w-0">
           <ReceiptCard receipt={receipt} baseFee={baseFee} />
           <div className="mt-3 grid grid-cols-2 gap-3 print:hidden">
@@ -95,30 +95,6 @@ export default function ReceiptView({ participantId }: { participantId: number }
               PDF 저장
             </button>
           </div>
-        </section>
-
-        <section className="min-w-0">
-          <h2 className="text-[22px] font-extrabold">✅ 실행 체크리스트</h2>
-          <p className="mt-1 text-[14px] text-ink-muted">멘토링 내용을 바탕으로 AI가 만든 실행 항목이에요</p>
-          <ul className="mt-4 rounded-2xl border border-line bg-white px-5 py-1">
-            {(receipt.items ?? []).map((item) => (
-              <li key={item.itemId} className="flex items-center gap-4 border-b border-line py-4 last:border-b-0">
-                <span
-                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 ${
-                    item.isDone ? "border-ink bg-ink text-sm font-bold text-taxi" : "border-[#bdbdbd]"
-                  }`}
-                  aria-hidden
-                >
-                  {item.isDone ? "✓" : ""}
-                </span>
-                <span className="text-[16px]">
-                  {item.content}
-                  <span className="sr-only">{item.isDone ? " (완료)" : ""}</span>
-                </span>
-              </li>
-            ))}
-            {(receipt.items ?? []).length === 0 && <li className="py-5 text-ink-muted">체크리스트 항목이 없어요.</li>}
-          </ul>
           <CheckNotice receipt={receipt} />
         </section>
       </div>
@@ -224,50 +200,42 @@ const timeOf = (iso: string) => {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-/** ④ 이행 체크 안내 — 열리기 전 · 열림 · 제출 완료 · 마감 */
+/** ④ 실행 체크리스트 안내 — 체크리스트는 알림으로 들어가는 별도 화면 (여기선 바로가기만) */
 function CheckNotice({ receipt }: { receipt: Receipt }) {
   const [now] = useState(() => Date.now());
-  const dueAt = receipt.checkDueAt ? new Date(receipt.checkDueAt).getTime() : null;
   const closeAt = receipt.checkCloseAt ? new Date(receipt.checkCloseAt).getTime() : null;
-  const days = receipt.endedAt && receipt.checkDueAt ? daysBetween(receipt.endedAt, receipt.checkDueAt) : 14;
   const checkPath = `/participants/${receipt.participantId}/checklist`;
+  const items = receipt.items ?? [];
+  const short = items.filter((i) => termOf(i) === "SHORT");
+  const long = items.filter((i) => termOf(i) === "LONG");
+  const doneOf = (list: typeof items) => list.filter((i) => i.isDone).length;
 
-  const box = "mt-4 block rounded-2xl bg-ink px-6 py-5 text-[15px] leading-7 text-white/90";
+  const box = "mt-4 block rounded-2xl bg-ink px-6 py-5 text-[15px] leading-7 text-white/90 print:hidden";
   const title = "font-bold text-taxi";
+  const progress = `단기(필수) ${doneOf(short)} / ${short.length}${long.length > 0 ? ` · 장기(선택) ${doneOf(long)} / ${long.length}` : ""}`;
 
   if (receipt.status === ReceiptStatus.CLOSED) {
-    const items = receipt.items ?? [];
-    const done = items.filter((i) => i.isDone).length;
     return (
       <Link href={checkPath} className={`${box} transition hover:brightness-125`}>
-        <p className={title}>🏁 이행 체크 완료 · {done} / {items.length}</p>
-        <p>제출한 결과는 멘토의 운행리포트에 반영됐어요. 결과 보기 →</p>
-      </Link>
-    );
-  }
-  if (dueAt != null && now >= dueAt && (closeAt == null || now < closeAt)) {
-    return (
-      <Link href={checkPath} className={`${box} transition hover:brightness-125`}>
-        <p className={title}>📅 이행 체크가 열렸어요</p>
-        <p>체크리스트를 얼마나 실천했는지 알려주세요 →</p>
-        {closeAt != null && <p className="text-white/60">{shortDate(receipt.checkCloseAt)}까지 제출할 수 있어요</p>}
+        <p className={title}>🏁 실행 체크리스트 완료 · {progress}</p>
+        <p>모든 항목을 해냈어요! 멘토의 운행리포트에 반영됐어요. 결과 보기 →</p>
       </Link>
     );
   }
   if (closeAt != null && now >= closeAt) {
     return (
-      <div className={box}>
-        <p className={title}>📅 이행 체크 기한이 지났어요</p>
-        <p>체크 기한({shortDate(receipt.checkCloseAt)})이 지나 이번 운행은 제출할 수 없어요.</p>
-      </div>
+      <Link href={checkPath} className={`${box} transition hover:brightness-125`}>
+        <p className={title}>📅 체크 기간이 끝났어요 · {progress}</p>
+        <p>7일 체크 기간({shortDate(receipt.checkCloseAt)})이 지났어요. 결과 보기 →</p>
+      </Link>
     );
   }
   return (
-    <div className={box}>
-      <p className={title}>📅 {periodLabel(days)} 후 이행 체크</p>
-      <p>{shortDate(receipt.checkDueAt)}에 체크리스트 확인 알림을 보내드려요</p>
-      <p>체크 결과는 멘토의 운행리포트에 반영돼요</p>
-    </div>
+    <Link href={checkPath} className={`${box} transition hover:brightness-125`}>
+      <p className={title}>✅ 실행 체크리스트 · {progress}</p>
+      <p>🔔 알림으로 7일 동안 하루 1번 알려 드려요. 지금 바로 체크하려면 눌러 주세요 →</p>
+      {closeAt != null && <p className="text-white/60">{shortDate(receipt.checkCloseAt)}까지 체크할 수 있어요</p>}
+    </Link>
   );
 }
 
